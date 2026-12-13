@@ -382,7 +382,7 @@ function billingReceiptDraft(customerId){
  const period=prompt('Billing period (YYYY-MM):',date.slice(0,7));
  if(period===null)return;
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))return alert('Enter a billing period like 2026-12.');
- const note='CASH PAYMENT DRAFT — NOT SAVED OR POSTED\nCustomer: '+c.name+'\nAmount: '+billingMoney(n)+'\nReceived: '+date+'\nBilling period: '+period+'\nMethod: Cash\n\nRecord this payment in Lawn Buddy until HQ payment posting is enabled.';
+ const note=['CASH PAYMENT DRAFT — NOT SAVED OR POSTED','Customer: '+c.name,'Amount: '+billingMoney(n),'Received: '+date,'Billing period: '+period,'Method: Cash','','Record this payment in Lawn Buddy until HQ payment posting is enabled.'].join('\\n');
  modal('Cash receipt draft', '<div class="card"><p><b>Not saved to Supabase.</b> This is a draft for reconciling with Lawn Buddy, not a paid status.</p><pre style="white-space:pre-wrap">'+safe(note)+'</pre><button class="primary" onclick="navigator.clipboard.writeText('+JSON.stringify(note)+').then(()=>alert(\'Draft copied\')).catch(()=>alert(\'Could not copy draft\'))">Copy receipt draft</button></div>');
 }
 function renderBilling(){
@@ -390,7 +390,7 @@ function renderBilling(){
  const visible=monthly.filter(r=>{const c=customers.find(x=>x.id===r.customer_id);const p=properties.find(x=>x.id===r.property_id);return (billingNameFilter===''||[c?.name,p?.address].join(' ').toLowerCase().includes(billingNameFilter.toLowerCase()))});
  const visit=jobs.filter(j=>payrollDone(j)&&!billingInvoices.some(i=>i.job_id===j.id)).map(j=>({j,p:propFor(j)})).filter(x=>{const r=x.p&&pricingFor(x.p.customer_id,x.p.id);return r?.price_period==='visit'&&r.customer_price!=null});
  const sum=visible.reduce((v,r)=>v+Number(r.customer_price||0),0);
- const rows=visible.map(r=>{const c=customers.find(x=>x.id===r.customer_id),p=properties.find(x=>x.id===r.property_id);return '<tr><td>'+safe(c?.name||'Unknown')+'</td><td>'+safe(p?.address||'Customer-wide')+'</td><td>'+billingMoney(r.customer_price)+'</td><td><b>Not imported</b></td><td><button onclick="billingReceiptDraft(\''+safe(r.customer_id)+'\')">Cash receipt draft</button></td></tr>'}).join('');
+ const rows=visible.map(r=>{const c=customers.find(x=>x.id===r.customer_id),p=properties.find(x=>x.id===r.property_id);return '<tr><td>'+safe(c?.name||'Unknown')+'</td><td>'+safe(p?.address||'Customer-wide')+'</td><td>'+billingMoney(r.customer_price)+'</td><td><b>Not imported</b></td><td><input type="checkbox" style="width:auto" aria-label="Verified against Lawn Buddy" '+(billingConfirmed[r.id]?'checked':'')+' onchange="billingToggleConfirmed(\\''+safe(r.id)+'\\',this.checked)"></td><td><button onclick="billingReceiptDraft(\\''+safe(r.customer_id)+'\\')">Cash receipt draft</button></td></tr>'}).join('');
  const visitRows=visit.map(({j,p})=>'<tr><td>'+safe(nameFor(p))+' · '+safe(j.service_type)+'</td><td>'+safe(payrollJobDate(j))+'</td><td>'+billingMoney(pricingFor(p.customer_id,p.id).customer_price)+'</td></tr>').join('');
  const invoiceRows=billingInvoices.map(i=>'<tr><td>'+safe(customers.find(c=>c.id===i.customer_id)?.name||'Unknown')+'</td><td>'+billingMoney(i.amount)+'</td><td>'+safe(i.due_date||'—')+'</td><td>'+safe(i.paid_at?'Paid':i.status||'Unknown')+'</td></tr>').join('');
  $('content').innerHTML='<div class="row"><h2>🧾 Billing reconciliation · STAGING</h2><button onclick="reload()">↻ Refresh</button></div>'+
