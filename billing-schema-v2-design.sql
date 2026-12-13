@@ -98,7 +98,7 @@ create trigger billing_payment_same_customer_trigger
 
 -- Keep subscription customer and property aligned with the actual pricing record.
 create or replace function public.billing_subscription_matches_pricing()
-returns trigger language plpgsql security invoker set search_path=public as $
+returns trigger language plpgsql security invoker set search_path=public as $sql$
 begin
  if not exists (
    select 1 from public.service_pricing sp
@@ -108,7 +108,7 @@ begin
      and sp.price_period='monthly'
  ) then raise exception 'Subscription does not match a monthly service pricing record'; end if;
  return new;
-end $;
+end $sql$;
 drop trigger if exists billing_subscription_matches_pricing_trigger on public.billing_subscriptions;
 create trigger billing_subscription_matches_pricing_trigger
  before insert or update of pricing_id,customer_id,property_id on public.billing_subscriptions
@@ -117,7 +117,7 @@ create trigger billing_subscription_matches_pricing_trigger
 -- Only one customer's invoice may be linked to a cycle; confirm it belongs
 -- to the same customer as the subscription.
 create or replace function public.billing_cycle_invoice_matches_customer()
-returns trigger language plpgsql security invoker set search_path=public as $
+returns trigger language plpgsql security invoker set search_path=public as $sql$
 begin
  if new.invoice_id is not null and not exists (
    select 1 from public.invoices i
@@ -125,7 +125,7 @@ begin
    where s.id=new.subscription_id and i.id=new.invoice_id
  ) then raise exception 'Cycle invoice does not belong to subscription customer'; end if;
  return new;
-end $;
+end $sql$;
 drop trigger if exists billing_cycle_invoice_matches_customer_trigger on public.billing_cycles;
 create trigger billing_cycle_invoice_matches_customer_trigger
  before insert or update of invoice_id,subscription_id on public.billing_cycles
@@ -134,7 +134,7 @@ create trigger billing_cycle_invoice_matches_customer_trigger
 -- Payment ledger is append-only. A correction is a void with a reason,
 -- followed by a new entry; amounts and invoice allocations are never overwritten.
 create or replace function public.billing_payment_immutable()
-returns trigger language plpgsql security invoker set search_path=public as $
+returns trigger language plpgsql security invoker set search_path=public as $sql$
 begin
  if tg_op='DELETE' then
    raise exception 'Payment entries cannot be deleted; void with a reason';
@@ -158,7 +158,7 @@ begin
    raise exception 'Void requires a timestamp and reason';
  end if;
  return new;
-end $;
+end $sql$;
 drop trigger if exists billing_payment_immutable_trigger on public.billing_payment_entries;
 create trigger billing_payment_immutable_trigger
  before update or delete on public.billing_payment_entries
