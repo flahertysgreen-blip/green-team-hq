@@ -122,6 +122,56 @@ create trigger billing_cycle_invoice_matches_customer_trigger
  before insert or update of invoice_id,subscription_id on public.billing_cycles
  for each row execute function public.billing_cycle_invoice_matches_customer();
 
+-- Payment ledger is append-only. A correction is a void with a reason,
+-- followed by a new entry; amounts and invoice allocations are never overwritten.
+create or replace function public.billing_payment_immutable()
+returns trigger language plpgsql security invoker set search_path=public as $
+begin
+ if tg_op='DELETE' then
+   raise exception 'Payment entries cannot be deleted; void with a reason';
+ end if;
+ if old.voided_at is not null then
+   raise exception 'Voided payment entries cannot be edited';
+ end if;
+ if new.id is distinct from old.id
+   or new.customer_id is distinct from old.customer_id
+   or new.invoice_id is distinct from old.invoice_id
+   or new.amount is distinct from old.amount
+   or new.method is distinct from old.method
+   or new.received_on is distinct from old.received_on
+   or new.external_reference is distinct from old.external_reference
+   or new.notes is distinct from old.notes
+   or new.recorded_at is distinct from old.recorded_at
+   or new.recorded_by is distinct from old.recorded_by
+ then raise exception 'Payment entries are immutable; void and re-enter'; end if;
+ if new.voided_at is null or nullif(trim(new.void_reason),'') is null then
+   raise exception 'Void requires a timestamp and reason';
+ end if;
+ return new;
+end $;
+drop trigger if exists billing_payment_immutable_trigger on public.billing_payment_entries;
+create trigger billing_payment_immutable_trigger
+ before update or delete on public.billing_payment_entries
+ for each row execute function public.billing_payment_immutable();
+
+-- Invoice balance view: only invoice-allocated, non-voided payments count.
+-- security_invoker ensures underlying invoices and payment RLS policies apply.
+create or replace view public.billing_invoice_balances
+with (security_invoker=true) as
+select i.id as invoice_id, i.customer_id, i.amount as invoiced_amount,
+       coalesce(sum(p.amount),0)::numeric(12,2) as received_amount,
+       greatest(i.amount-coalesce(sum(p.amount),0),0)::numeric(12,2) as outstanding_amount,
+       greatest(coalesce(sum(p.amount),0)-i.amount,0)::numeric(12,2) as overpaid_amount,
+       case when coalesce(sum(p.amount),0)=0 then 'unpaid'
+            when coalesce(sum(p.amount),0)<i.amount then 'partial'
+            when coalesce(sum(p.amount),0)=i.amount then 'paid'
+            else 'overpaid' end as payment_state
+from public.invoices i
+left join public.billing_payment_entries p on p.invoice_id=i.id and p.voided_at is null
+group by i.id,i.customer_id,i.amount;
+revoke all on public.billing_invoice_balances from anon;
+grant select on public.billing_invoice_balances to authenticated;
+
 -- Owner-only access. A logged-in contractor cannot read or write billing data.
 alter table public.billing_subscriptions enable row level security;
 alter table public.billing_cycles enable row level security;
@@ -136,13 +186,14 @@ create policy billing_payment_entries_owner on public.billing_payment_entries
  for all to authenticated using ((select public.is_green_team_owner()))
  with check ((select public.is_green_team_owner()));
 revoke all on public.billing_subscriptions, public.billing_cycles, public.billing_payment_entries from anon;
-grant select,insert,update,delete on public.billing_subscriptions, public.billing_cycles, public.billing_payment_entries to authenticated;
+grant select,insert,update,delete on public.billing_subscriptions, public.billing_cycles to authenticated;
+grant select,insert,update on public.billing_payment_entries to authenticated;
 
 commit;
 
 -- REQUIRED BEFORE USE:
 -- 1. Test pricing/customer/property and cycle/invoice trigger consistency.
--- 2. Build an immutable allocation/credit ledger; paid and partial statuses are not stored here.
+-- 2. Test void/correction flows and unallocated payment handling with realistic invoices.
 -- 3. Define credit/refund/partial-payment reconciliation and audit trail.
 -- 4. Test RLS with owner, contractor and anonymous JWTs.
 -- 5. Validate invoice duplication and SMS approval through a server-side gateway.
