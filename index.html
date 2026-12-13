@@ -791,16 +791,29 @@ function dispatchWorkerRouteAudit(workerId){
  const route=dispatchWorkerRouteJobs(workerId);
  const problems=[];
  const byOrder=new Map();
- for(const j of route)if(j.route_stop_order!=null){
-  const key=String(j.route_stop_order);
-  if(!byOrder.has(key))byOrder.set(key,[]);
-  byOrder.get(key).push(j);
+ const orderFor=j=>{
+  const assignment=dbAssignments.find(a=>a.job_id===j.id&&a.contractor_id===workerId);
+  return assignment?.route_stop_order??j.route_stop_order??null;
+ };
+ const orderSource=j=>{
+  const assignment=dbAssignments.find(a=>a.job_id===j.id&&a.contractor_id===workerId);
+  return assignment?.route_stop_order!=null?'worker':j.route_stop_order!=null?'shared':'missing';
+ };
+ for(const j of route){
+  const order=orderFor(j);
+  if(order!=null){
+   const key=String(order);
+   if(!byOrder.has(key))byOrder.set(key,[]);
+   byOrder.get(key).push(j);
+  }
  }
  for(const j of route){
   const reasons=[];
+  const order=orderFor(j),source=orderSource(j);
   if(!String(propFor(j)?.address||'').trim())reasons.push('Address missing');
-  if(j.route_stop_order==null)reasons.push('Stop order not saved');
-  if(j.route_stop_order!=null&&(byOrder.get(String(j.route_stop_order))||[]).length>1)reasons.push('Repeated stop number '+j.route_stop_order);
+  if(source==='missing')reasons.push('Stop order not saved');
+  else if(source==='shared'&&workerRouteSchemaReady)reasons.push('Using shared order; individual order not saved');
+  if(order!=null&&(byOrder.get(String(order))||[]).length>1)reasons.push('Repeated '+source+' stop number '+order);
   if(dbAssignments.some(a=>a.job_id===j.id&&a.contractor_id===workerId&&String(a.status||'').toLowerCase()==='offered'))reasons.push('Offer awaiting action');
   if(reasons.length)problems.push({j,reasons});
  }
