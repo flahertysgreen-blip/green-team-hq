@@ -764,13 +764,25 @@ async function dispatchSaveWorkerRoute(workerId){
  try{
   const owner=await client.from('owner_accounts').select('user_id').eq('user_id',session.user.id).maybeSingle();
   if(owner.error||!owner.data)throw Error('Owner access could not be verified.');
-  const fresh=await client.from('job_assignments').select('id,job_id,contractor_id,route_stop_order').eq('contractor_id',workerId);
-  if(fresh.error)throw fresh.error;
-  // Read today's jobs from the server, not the cached calendar (which can be stale).
-  const dayJobs=await client.from('jobs').select('id,scheduled_date').eq('scheduled_date',day);
-  if(dayJobs.error)throw dayJobs.error;
-  const dayJobIds=new Set((dayJobs.data||[]).map(j=>j.id));
-  const actual=(fresh.data||[]).filter(a=>dayJobIds.has(a.job_id));
+  // Page through today's jobs so the default Supabase row cap cannot hide stops.
+  const dayJobRows=[];
+  for(let offset=0;;offset+=500){
+   const page=await client.from('jobs').select('id,scheduled_date').eq('scheduled_date',day).order('id',{ascending:true}).range(offset,offset+499);
+   if(page.error)throw page.error;
+   dayJobRows.push(...(page.data||[]));
+   if((page.data||[]).length<500)break;
+  }
+  const dayJobIds=new Set(dayJobRows.map(j=>j.id));
+  // Read only assignments for this worker and day, in small batches. Never rely on
+  // a truncated query of the worker's entire assignment history.
+  const actual=[];
+  const ids=[...dayJobIds];
+  for(let offset=0;offset<ids.length;offset+=200){
+   const batch=ids.slice(offset,offset+200);
+   const page=await client.from('job_assignments').select('id,job_id,contractor_id,route_stop_order').eq('contractor_id',workerId).in('job_id',batch).order('id',{ascending:true});
+   if(page.error)throw page.error;
+   actual.push(...(page.data||[]));
+  }
   // A job may have moved to another date since this preview was built.
   if(snapshot.some(a=>!dayJobIds.has(a.job_id)))throw Error('A stop moved to another date. Refresh the route before saving.');
   if(actual.length!==snapshot.length||snapshot.some(a=>{
