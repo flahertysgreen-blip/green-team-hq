@@ -195,3 +195,15 @@ test('interrupted verification after successful RPC blocks blind route retry',()
  assert.match(save,/Do not retry the save blindly/);
  assert.ok(save.indexOf('rpcSaved=true')<save.indexOf('const confirmed=[]'));
 });
+
+test('uncertain RPC outcome disables route edits until assignments refresh',()=>{
+ const begin=owner.indexOf('async function dispatchSaveWorkerRoute(workerId)');
+ const end=owner.indexOf('async function dispatchCopyWorkerRoute(workerId)',begin);
+ const save=owner.slice(begin,end);
+ assert.match(save,/let rpcAttempted=false/);
+ assert.match(save,/rpcAttempted=true/);
+ assert.match(save,/else if\(rpcAttempted\)/);
+ assert.match(save,/Route save outcome is uncertain/);
+ assert.match(save,/Do not retry blindly/);
+ assert.ok(save.indexOf('rpcAttempted=true')<save.indexOf("client.rpc('green_team_save_worker_route'"));
+});
