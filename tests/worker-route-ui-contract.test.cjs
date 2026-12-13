@@ -44,3 +44,34 @@ test('worker exports distinguish unsaved previews and omit financial fields',()=
  const csv=owner.slice(start,end);
  assert.doesNotMatch(csv,/agreed_pay|pay_approved|customer_price|invoice_total/i);
 });
+
+test('employee route sorting isolates two workers on the same jobs',()=>{
+ const begin=employee.indexOf(' const rank=j=>');
+ const end=employee.indexOf(' const byId=new Map(props.map',begin);
+ assert.ok(begin>=0&&end>begin,'route ranking code located');
+ const source=employee.slice(begin,end);
+ const sort=new Function('assignmentByJob','jobs',source+'; return orderedJobs.map(j=>j.id);');
+ const jobs=[
+  {id:'A',route_stop_order:1},
+  {id:'B',route_stop_order:2},
+  {id:'C',route_stop_order:null}
+ ];
+ const workerOne=new Map([
+  ['A',{route_stop_order:2}],['B',{route_stop_order:1}],['C',{route_stop_order:3}]
+ ]);
+ const workerTwo=new Map([
+  ['A',{route_stop_order:1}],['B',{route_stop_order:3}],['C',{route_stop_order:2}]
+ ]);
+ assert.deepEqual(sort(workerOne,jobs),['B','A','C']);
+ assert.deepEqual(sort(workerTwo,jobs),['A','C','B']);
+ assert.deepEqual(sort(new Map(),jobs),['A','B','C']);
+});
+test('worker-specific saved order precedes shared fallback and missing orders',()=>{
+ const begin=employee.indexOf(' const rank=j=>');
+ const end=employee.indexOf(' const byId=new Map(props.map',begin);
+ assert.ok(begin>=0&&end>begin);
+ const sort=new Function('assignmentByJob','jobs',employee.slice(begin,end)+'; return orderedJobs.map(j=>j.id);');
+ const jobs=[{id:'missing',route_stop_order:null},{id:'shared',route_stop_order:1},{id:'own',route_stop_order:50}];
+ const assignments=new Map([['own',{route_stop_order:1}]]);
+ assert.deepEqual(sort(assignments,jobs),['own','shared','missing']);
+});
