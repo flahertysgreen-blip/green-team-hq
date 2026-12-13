@@ -397,13 +397,18 @@ let billingPaymentDrafts=[];
 function billingDuplicateDraft(draft,existing){
  return existing.some(p=>p.customer_id===draft.customer_id&&p.pricing_id===draft.pricing_id&&p.period===draft.period&&p.date===draft.date&&p.method===draft.method&&Math.round(Number(p.amount)*100)===Math.round(Number(draft.amount)*100));
 }
+function billingValidateDraftAmount(value){
+ const amountText=String(value??'').trim();
+ if(!/^(?:\d+)(?:\.\d{1,2})?$/.test(amountText))return null;
+ const cents=Math.round(Number(amountText)*100);
+ return Number.isSafeInteger(cents)&&cents>0?cents/100:null;
+}
 function billingDraftPayment(customerId,pricingId){
  const c=customers.find(x=>x.id===customerId);if(!c)return;
  const selectedPricing=pricing.find(p=>p.id===pricingId&&p.customer_id===customerId&&p.active!==false&&p.price_period==='monthly');if(!selectedPricing)return alert('Choose a valid monthly subscription.');
  const amount=prompt('Amount received from '+c.name+' ($):');if(amount===null)return;
- const amountText=amount.trim();if(!/^(?:\d+)(?:\.\d{1,2})?$/.test(amountText))return alert('Enter a positive dollar amount with no more than two decimal places.');
- const cents=Math.round(Number(amountText)*100);if(!Number.isSafeInteger(cents)||cents<=0)return alert('Enter a valid positive payment amount.');
- const n=cents/100;
+ const n=billingValidateDraftAmount(amount);
+ if(n===null)return alert('Enter a positive dollar amount with no more than two decimal places.');
  const method=prompt('Payment method: cash, check, card, online, zelle, or other','cash');if(method===null)return;
  const m=method.trim().toLowerCase();if(!['cash','check','card','online','zelle','other'].includes(m))return alert('Invalid payment method.');
  const period=prompt('Billing month YYYY-MM',billingCycleMonth);if(period===null)return;
