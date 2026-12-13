@@ -781,7 +781,10 @@ async function dispatchCopyWorkerRoute(workerId){
  if(dispatchWorkerDraftStatus(workerId)==='stale')return alert('Worker assignments changed. Discard the outdated route preview before copying.');
  const route=dispatchWorkerRouteJobs(workerId);
  if(!route.length)return alert('No saved assignments for this worker on this day.');
- const lines=['Flaherty\'s Green Team · Worker route','Date: '+assignmentDate,'Worker: '+worker.name,'','Saved assigned stops:',...route.flatMap((j,i)=>[(i+1)+'. '+(nameFor(propFor(j))||'Customer')+' — '+(j.service_type||'Service'),'   '+([propFor(j)?.address,propFor(j)?.city,propFor(j)?.state].filter(Boolean).join(', ')||'Address unavailable')]),'','Planning order only: individual worker order is NOT saved or sent to employees. No pay or customer pricing included.'];
+ const preview=dispatchWorkerDraftStatus(workerId)==='valid';
+ const lines=["Flaherty's Green Team · Worker route",'Date: '+assignmentDate,'Worker: '+worker.name,'Route: '+(preview?'UNSAVED planning preview':'Saved assignments; order may use shared fallback'),'','Stops:',...route.flatMap((j,i)=>[(i+1)+'. '+(nameFor(propFor(j))||'Customer')+' — '+(j.service_type||'Service'),'   '+([propFor(j)?.address,propFor(j)?.city,propFor(j)?.state].filter(Boolean).join(', ')||'Address unavailable')]),'',
+ preview?'IMPORTANT: This preview is NOT saved or visible to employees.':'Route based on current saved assignments and available stop order.',
+ 'No pay or customer pricing included.'];
  const value=lines.join('\n');
  try{if(!navigator.clipboard?.writeText)throw Error('Clipboard unavailable');await navigator.clipboard.writeText(value);alert('Worker route copied.')}catch(e){window.prompt('Copy worker route:',value)}
 }
