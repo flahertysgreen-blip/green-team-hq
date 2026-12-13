@@ -5,7 +5,7 @@
 const URL_SUPA='https://fwosqywzvxryapgcjpli.supabase.co';
 const PUBLIC_KEY='sb_publishable_422OkG64TXKAbvBNMLGIAA_AhJ0kyGq';
 const client=window.supabase?.createClient(URL_SUPA,PUBLIC_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
-let billingInvoices=[],billingLoaded=false;let session=null,customers=[],properties=[],jobs=[],recurring=[],payRules=[],pricing=[],pricingReady=false,tab='calendar',month='2026-11',chosen='2026-11-21',search='',crewDay='2026-11-23',crewMoved={},crewOrder=[];
+let billingInvoices=[],billingLoaded=false;let session=null,customers=[],properties=[],jobs=[],recurring=[],payRules=[],pricing=[],pricingReady=false,tab='calendar',month=today().slice(0,7),chosen=today(),search='',crewDay=today(),crewMoved={},crewOrder=[];
 const $=id=>document.getElementById(id),safe=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>{const d=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());return /^\d{4}-\d{2}-\d{2}$/.test(d)?d:new Date().toISOString().slice(0,10)};
 const dateAdd=(s,days)=>{let d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10)};
@@ -362,7 +362,7 @@ async function generateRecurring(id){const r=recurring.find(x=>x.id===id);if(!r|
 
 // Owner-only assignment/pay test: explicit saves write to Supabase; no invitations or payments.
 const contractorRoster=['Chris Fonzi','Derek McNamara','Ayden Fonzi','Jason Soto','Angel Williams','Lisa Soto','Robby Ramirez','Jayden Soto','Sarajeanne Santiago','Brenda Flaherty'];
-let assignmentDemo={},payPeriodEnd='',assignmentDate='2026-11-23',assignmentFilter='';
+let assignmentDemo={},payPeriodEnd='',assignmentDate=today(),assignmentFilter='';
 let dbContractors=[],dbAssignments=[],assignmentReady=false;
 const assignmentStorageKey='green-team-hq-assignments-test-v1';
 
