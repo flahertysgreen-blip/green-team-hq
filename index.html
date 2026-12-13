@@ -15,7 +15,7 @@ function displayAuth(){const logged=!!session;$('login').classList.toggle('hidde
 async function login(e){e.preventDefault();if(!client)return show('Supabase library could not load. Check internet access.',true);show('Signing in…');const {data,error}=await client.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});$('password').value='';if(error)return dbError(error);session=data.session;await enter()}
 async function logout(){billingPaymentDrafts=[];billingConfirmed={};billingReceiptDraftText='';await client.auth.signOut();session=null;customers=[];properties=[];jobs=[];recurring=[];payRules=[];displayAuth();show('Signed out')}
 async function enter(){displayAuth();if(!session)return;const {data,error}=await client.from('owner_accounts').select('user_id').eq('user_id',session.user.id).maybeSingle();if(error||!data){await client.auth.signOut();session=null;displayAuth();return show(error?'Owner access could not be verified: '+error.message:'This account is not authorized as the owner.',true)}show('Owner access verified. Loading records…');await reload()}
-async function reload(){const queries=await Promise.all([client.from('customers').select('id,name,phone,email,notes').order('name'),client.from('properties').select('id,customer_id,property_name,address,city,state,zip_code').order('address'),client.from('jobs').select('id,property_id,service_type,description,status,scheduled_date,window_start,window_end,started_at,finished_at,route_stop_order').order('scheduled_date',{ascending:true,nullsFirst:false}).limit(1000),client.from('recurring_services').select('id,property_id,service_type,frequency,next_service_date,active').order('next_service_date',{ascending:true,nullsFirst:false})]);const err=queries.find(q=>q.error);if(err)return dbError(err.error);[customers,properties,jobs,recurring]=queries.map(q=>q.data||[]);await loadRealAssignments();await loadCrewActivity();await loadPayRules();await loadPricing();await loadBilling();show('Connected to Supabase. '+jobs.length+' jobs loaded.');render()}
+async function reload(){const queries=await Promise.all([client.from('customers').select('id,name,phone,email,notes').order('name'),client.from('properties').select('id,customer_id,property_name,address,city,state,zip_code').order('address'),client.from('jobs').select('id,property_id,service_type,description,status,scheduled_date,window_start,window_end,started_at,finished_at,route_stop_order').order('scheduled_date',{ascending:true,nullsFirst:false}).limit(1000),client.from('recurring_services').select('id,property_id,service_type,frequency,next_service_date,active').order('next_service_date',{ascending:true,nullsFirst:false})]);const err=queries.find(q=>q.error);if(err)return dbError(err.error);[customers,properties,jobs,recurring]=queries.map(q=>q.data||[]);const assignmentsLoaded=await loadRealAssignments();await loadCrewActivity();await loadPayRules();await loadPricing();await loadBilling();show(assignmentsLoaded?'Connected to Supabase. '+jobs.length+' jobs loaded.':'Jobs loaded, but crew assignments or owner pay access failed. Check the error and retry before scheduling or approving pay.',!assignmentsLoaded);render()}
 function nameFor(p){return customers.find(c=>c.id===p?.customer_id)?.name||'Unknown customer'}
 function propFor(j){return properties.find(p=>p.id===j.property_id)}
 function customerOptions(){return customers.map(c=>`<option value="${safe(c.id)}">${safe(c.name)}</option>`).join('')}
@@ -393,13 +393,13 @@ function crewActivityPanel(){const info=crewActivitySummary();return `<div class
 const assignmentStorageKey='green-team-hq-assignments-test-v1';
 
 async function loadRealAssignments(){
-  assignmentReady=false;
+  assignmentReady=false;dbContractors=[];dbAssignments=[];assignmentDemo={};
   const [c,a]=await Promise.all([
     client.from('contractors').select('id,name,active,user_id').eq('active',true),
     client.from('job_assignments').select('id,job_id,contractor_id,status')
   ]);
-  if(c.error||a.error){show('Assignments could not be loaded: '+(c.error||a.error).message,true);return}
-  const pay=await client.rpc('green_team_owner_assignment_pay');if(pay.error){show('Owner assignment pay could not be loaded: '+pay.error.message,true);return}const payById=new Map((pay.data||[]).map(p=>[p.id,p]));dbContractors=c.data||[];dbAssignments=(a.data||[]).map(row=>({...row,agreed_pay:payById.get(row.id)?.agreed_pay??null,pay_approved:!!payById.get(row.id)?.pay_approved}));
+  if(c.error||a.error){show('Assignments could not be loaded: '+(c.error||a.error).message,true);return false}
+  const pay=await client.rpc('green_team_owner_assignment_pay');if(pay.error){show('Owner assignment pay could not be loaded: '+pay.error.message,true);return false}const payById=new Map((pay.data||[]).map(p=>[p.id,p]));dbContractors=c.data||[];dbAssignments=(a.data||[]).map(row=>({...row,agreed_pay:payById.get(row.id)?.agreed_pay??null,pay_approved:!!payById.get(row.id)?.pay_approved}));
   // Only show server-saved assignments. The old browser-only sandbox is never uploaded automatically.
   assignmentDemo={};
   for(const row of dbAssignments){
@@ -408,7 +408,7 @@ async function loadRealAssignments(){
     if(!assignmentDemo[row.job_id])assignmentDemo[row.job_id]={people:{}};
     assignmentDemo[row.job_id].people[person.name]={pay:row.agreed_pay===null?null:Number(row.agreed_pay),approved:!!row.pay_approved};
   }
-  assignmentReady=true;
+  assignmentReady=true;return true;
 }
 async function assignmentSave(id){
   if(!assignmentReady)return alert('Database assignments have not loaded. Refresh and try again.');
