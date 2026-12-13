@@ -431,7 +431,7 @@ async function loadRealAssignments(){
   assignmentReady=false;dbContractors=[];dbAssignments=[];assignmentDemo={};
   const [c,a]=await Promise.all([
     client.from('contractors').select('id,name,active,user_id').eq('active',true),
-    client.from('job_assignments').select('id,job_id,contractor_id,status')
+    client.from('job_assignments').select('id,job_id,contractor_id,status,accepted_at')
   ]);
   if(c.error||a.error){show('Assignments could not be loaded: '+(c.error||a.error).message,true);return false}
   const pay=await client.rpc('green_team_owner_assignment_pay');if(pay.error){show('Owner assignment pay could not be loaded: '+pay.error.message,true);return false}const payById=new Map((pay.data||[]).map(p=>[p.id,p]));dbContractors=c.data||[];dbAssignments=(a.data||[]).map(row=>({...row,agreed_pay:payById.get(row.id)?.agreed_pay??null,pay_approved:!!payById.get(row.id)?.pay_approved}));
@@ -468,6 +468,10 @@ async function assignmentSave(id){
     if(error){if(note)note.textContent='Save failed — '+error.message;return}
   }
   const removed=prior.filter(x=>!wanted.some(y=>y.contractor_id===x.contractor_id));
+  if(removed.some(x=>x.accepted_at||String(x.status||'').toLowerCase()==='accepted'||x.pay_approved||x.agreed_pay!=null)){
+    if(note)note.textContent='Removal blocked: accepted or paid assignments require individual review. Refresh before changing crew.';
+    return;
+  }
   if(removed.length){
     if(!confirm('Remove '+removed.length+' saved subcontractor assignment(s) from this job?')){
       if(note)note.textContent='Removal canceled; reload to review saved assignments.';return;
