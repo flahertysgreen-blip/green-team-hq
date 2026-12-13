@@ -783,8 +783,13 @@ async function dispatchCopyWorkerRoute(workerId){
  if(!route.length)return alert('No saved assignments for this worker on this day.');
  const preview=dispatchWorkerDraftStatus(workerId)==='valid';
  if(preview&&!confirm('This route is an UNSAVED planning preview and is not visible to the employee. Copy it anyway?'))return;
- const lines=["Flaherty's Green Team · Worker route",'Date: '+assignmentDate,'Worker: '+worker.name,'Route: '+(preview?'UNSAVED planning preview':'Saved assignments; order may use shared fallback'),'','Stops:',...route.flatMap((j,i)=>[(i+1)+'. '+(nameFor(propFor(j))||'Customer')+' — '+(j.service_type||'Service'),'   '+([propFor(j)?.address,propFor(j)?.city,propFor(j)?.state].filter(Boolean).join(', ')||'Address unavailable')]),'',
- preview?'IMPORTANT: This preview is NOT saved or visible to employees.':'Route based on current saved assignments and available stop order.',
+ const orderSources=route.map(j=>{
+  const assignment=dbAssignments.find(a=>a.job_id===j.id&&a.contractor_id===workerId);
+  return assignment?.route_stop_order!=null?'worker':j.route_stop_order!=null?'shared':'missing';
+ });
+ const routeState=preview?'UNSAVED planning preview':orderSources.every(x=>x==='worker')?'Saved individual worker order':orderSources.every(x=>x==='shared')?'Shared saved order':orderSources.includes('missing')?'Some stops have no saved order':'Mixed worker and shared saved orders';
+ const lines=["Flaherty's Green Team · Worker route",'Date: '+assignmentDate,'Worker: '+worker.name,'Route: '+routeState,'','Stops:',...route.flatMap((j,i)=>[(i+1)+'. '+(nameFor(propFor(j))||'Customer')+' — '+(j.service_type||'Service'),'   '+([propFor(j)?.address,propFor(j)?.city,propFor(j)?.state].filter(Boolean).join(', ')||'Address unavailable')]),'',
+ preview?'IMPORTANT: This preview is NOT saved or visible to employees.':orderSources.includes('missing')?'IMPORTANT: Stops without a saved order may appear differently in the employee portal.':'Route based on current saved assignments and available stop order.',
  'No pay or customer pricing included.'];
  const value=lines.join('\n');
  try{if(!navigator.clipboard?.writeText)throw Error('Clipboard unavailable');await navigator.clipboard.writeText(value);alert('Worker route copied.')}catch(e){window.prompt('Copy worker route:',value)}
