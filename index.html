@@ -815,9 +815,21 @@ async function dispatchSaveWorkerRoute(workerId){
   })){
     throw Error('Database save returned success, but direct server verification did not match. Verify before retrying.');
   }
+  // Reconcile verified server values into the visible assignment cache. A general
+  // reload can be capped, so never leave a displayed stop with an old order.
+  const verifiedById=new Map(confirmed.map(a=>[a.id,a]));
+  dbAssignments=dbAssignments.map(a=>{
+   const verified=verifiedById.get(a.id);
+   return verified?{...a,route_stop_order:verified.route_stop_order}:a;
+  });
   delete dispatchWorkerDrafts[day+'|'+workerId];
   delete dispatchWorkerDraftSnapshots[day+'|'+workerId];
-  show('Saved and verified '+result.data+' individual stops for '+worker.name+' on '+day+'.');
+  const visibleCount=dbAssignments.filter(a=>verifiedById.has(a.id)).length;
+  if(visibleCount!==confirmed.length){
+   show('Saved and verified '+result.data+' individual stops for '+worker.name+' on '+day+', but the dashboard loaded only '+visibleCount+' of '+confirmed.length+' assignments. Refresh the date view before further editing.',true);
+  }else{
+   show('Saved and verified '+result.data+' individual stops for '+worker.name+' on '+day+'.');
+  }
  }catch(e){
   show('Worker route save not confirmed: '+(e?.message||String(e))+'. Review the latest route before retrying.',true);
  }finally{workerRouteSavePending=false;render();}
