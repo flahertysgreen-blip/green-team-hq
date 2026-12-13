@@ -177,3 +177,16 @@ test('route mapping does not silently drop missing-address or excess stops',()=>
  assert.match(html,/No stops were omitted/);
  assert.match(html,/\$\('tabLaunch'\)\.classList\.remove\('active'\)/);
 });
+
+test('large crew routes are split into ordered map groups with no lost stops',()=>{
+ const start=html.indexOf('function crewRouteBatches(');
+ const end=html.indexOf('function crewOpenMapBatch(',start);
+ assert.ok(start>=0&&end>start);
+ const batch=new Function('crewOrdered',html.slice(start,end)+'return crewRouteBatches');
+ const source=Array.from({length:23},(_,i)=>({id:String(i+1)}));
+ const groups=batch(()=>source)();
+ assert.deepEqual(groups.map(g=>g.length),[10,10,3]);
+ assert.deepEqual(groups.flat().map(j=>j.id),source.map(j=>j.id));
+ assert.match(html,/Map group/);
+ assert.match(html,/crewOpenMapBatch\(/);
+});
