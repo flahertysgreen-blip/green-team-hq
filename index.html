@@ -354,18 +354,39 @@ async function loadBilling(){
  billingLoaded=!error;billingInvoices=error?[]:data||[];
  if(error)console.warn('Billing preview:',error.message);
 }
+let billingDayFilter='all',billingNameFilter='';
+function billingMoney(n){return new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(Number(n)||0)}
+function billingFilterDay(v){billingDayFilter=v;renderBilling()}
+function billingFilterName(v){billingNameFilter=v;renderBilling()}
+function billingReceiptDraft(customerId){
+ const c=customers.find(x=>x.id===customerId);
+ if(!c)return;
+ const amount=prompt('Cash received from '+c.name+' ($):');
+ if(amount===null)return;
+ const n=Number(amount);
+ if(!Number.isFinite(n)||n<=0)return alert('Enter an amount greater than zero.');
+ const date=prompt('Date received (YYYY-MM-DD):',today());
+ if(date===null)return;
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T12:00:00Z')))return alert('Enter a valid YYYY-MM-DD date.');
+ const period=prompt('Billing period (YYYY-MM):',date.slice(0,7));
+ if(period===null)return;
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))return alert('Enter a billing period like 2026-12.');
+ const note='CASH PAYMENT DRAFT — NOT SAVED OR POSTED\nCustomer: '+c.name+'\nAmount: '+billingMoney(n)+'\nReceived: '+date+'\nBilling period: '+period+'\nMethod: Cash\n\nRecord this payment in Lawn Buddy until HQ payment posting is enabled.';
+ modal('Cash receipt draft', '<div class="card"><p><b>Not saved to Supabase.</b> This is a draft for reconciling with Lawn Buddy, not a paid status.</p><pre style="white-space:pre-wrap">'+safe(note)+'</pre><button class="primary" onclick="navigator.clipboard.writeText('+JSON.stringify(note)+').then(()=>alert(\'Draft copied\')).catch(()=>alert(\'Could not copy draft\'))">Copy receipt draft</button></div>');
+}
 function renderBilling(){
  const monthly=pricing.filter(p=>p.active!==false&&p.price_period==='monthly'&&p.customer_price!=null);
+ const visible=monthly.filter(r=>{const c=customers.find(x=>x.id===r.customer_id);const p=properties.find(x=>x.id===r.property_id);return (billingNameFilter===''||[c?.name,p?.address].join(' ').toLowerCase().includes(billingNameFilter.toLowerCase()))});
  const visit=jobs.filter(j=>payrollDone(j)&&!billingInvoices.some(i=>i.job_id===j.id)).map(j=>({j,p:propFor(j)})).filter(x=>{const r=x.p&&pricingFor(x.p.customer_id,x.p.id);return r?.price_period==='visit'&&r.customer_price!=null});
- const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(Number(n)||0);
- const rows=monthly.map(r=>{const c=customers.find(c=>c.id===r.customer_id),p=properties.find(p=>p.id===r.property_id);return '<tr><td>'+safe(c?.name||'Unknown')+'</td><td>'+safe(p?.address||'Customer-wide')+'</td><td>'+money(r.customer_price)+'</td><td>Unverified</td></tr>'}).join('');
- const visitRows=visit.map(({j,p})=>'<tr><td>'+safe(nameFor(p))+' · '+safe(j.service_type)+'</td><td>'+safe(payrollJobDate(j))+'</td><td>'+money(pricingFor(p.customer_id,p.id).customer_price)+'</td></tr>').join('');
- const invoiceRows=billingInvoices.map(i=>'<tr><td>'+safe(customers.find(c=>c.id===i.customer_id)?.name||'Unknown')+'</td><td>'+money(i.amount)+'</td><td>'+safe(i.due_date||'—')+'</td><td>'+safe(i.paid_at?'Paid':i.status||'Unknown')+'</td></tr>').join('');
- $('content').innerHTML='<div class="row"><h2>🧾 Billing review · TEST</h2><button onclick="reload()">↻ Refresh</button></div>'+
- '<div class="card"><b>Read-only: no bills generated, no texts sent, no cards charged.</b><p>Existing billing days (1st/15th), cash preferences and saved-card permissions have not yet been imported. Confirm amounts with Lawn Buddy. Continue billing there until integrations are verified.</p></div>'+
- '<div class="card"><h3>Monthly subscription pricing ('+monthly.length+')</h3><p class="muted">Pricing records, not invoices due today. Billing dates need verification.</p><table><tr><th>Customer</th><th>Property</th><th>Monthly</th><th>Billing day</th></tr>'+ (rows||'<tr><td colspan="4">No monthly prices recorded.</td></tr>')+'</table></div>'+
- '<div class="card"><h3>Completed per-visit jobs without linked invoices ('+visit.length+')</h3><p class="muted">Potential bills only; check Lawn Buddy for payments or unlinked invoices before charging.</p><table><tr><th>Customer / job</th><th>Completion</th><th>Price</th></tr>'+(visitRows||'<tr><td colspan="3">No candidates.</td></tr>')+'</table></div>'+
- '<div class="card"><h3>Existing invoices ('+billingInvoices.length+')</h3>'+(billingLoaded?'':'<p class="error">Invoice data unavailable.</p>')+'<table><tr><th>Customer</th><th>Amount</th><th>Due</th><th>Status</th></tr>'+(invoiceRows||'<tr><td colspan="4">No invoices recorded.</td></tr>')+'</table></div>';
+ const sum=visible.reduce((v,r)=>v+Number(r.customer_price||0),0);
+ const rows=visible.map(r=>{const c=customers.find(x=>x.id===r.customer_id),p=properties.find(x=>x.id===r.property_id);return '<tr><td>'+safe(c?.name||'Unknown')+'</td><td>'+safe(p?.address||'Customer-wide')+'</td><td>'+billingMoney(r.customer_price)+'</td><td><b>Not imported</b></td><td><button onclick="billingReceiptDraft(\''+safe(r.customer_id)+'\')">Cash receipt draft</button></td></tr>'}).join('');
+ const visitRows=visit.map(({j,p})=>'<tr><td>'+safe(nameFor(p))+' · '+safe(j.service_type)+'</td><td>'+safe(payrollJobDate(j))+'</td><td>'+billingMoney(pricingFor(p.customer_id,p.id).customer_price)+'</td></tr>').join('');
+ const invoiceRows=billingInvoices.map(i=>'<tr><td>'+safe(customers.find(c=>c.id===i.customer_id)?.name||'Unknown')+'</td><td>'+billingMoney(i.amount)+'</td><td>'+safe(i.due_date||'—')+'</td><td>'+safe(i.paid_at?'Paid':i.status||'Unknown')+'</td></tr>').join('');
+ $('content').innerHTML='<div class="row"><h2>🧾 Billing reconciliation · STAGING</h2><button onclick="reload()">↻ Refresh</button></div>'+
+ '<div class="card"><b>Review only — no bills, texts, or charges.</b><p>Subscription billing days (1st/15th) and payment preferences are not yet imported. The amounts below are saved pricing records, not verified amounts due. Continue collecting and recording payments in Lawn Buddy.</p><p><b>Safety checks before activation:</b> confirm every subscription amount and billing date, exclude canceled accounts, match already-paid periods, test owner permissions and duplicate prevention, and verify payment links with Global Payments.</p></div>'+
+ '<div class="card"><div class="row"><h3>Monthly pricing records ('+visible.length+')</h3><b>'+billingMoney(sum)+' listed monthly</b></div><div class="tools"><input aria-label="Filter billing customers" placeholder="Search customer or property" value="'+safe(billingNameFilter)+'" oninput="billingFilterName(this.value)"></div><p class="muted">Total is a pricing inventory only; not expected collections or invoices due. Billing-day filtering will be enabled after dates are verified.</p><table><tr><th>Customer</th><th>Property</th><th>Monthly price</th><th>Billing day</th><th>Manual reconciliation</th></tr>'+ (rows||'<tr><td colspan="5">No matching monthly prices.</td></tr>')+'</table></div>'+
+ '<div class="card"><h3>Completed per-visit jobs without linked invoices ('+visit.length+')</h3><p class="muted">Potential invoices only; check Lawn Buddy for payments and unlinked invoices first.</p><table><tr><th>Customer / job</th><th>Completion</th><th>Price</th></tr>'+(visitRows||'<tr><td colspan="3">No candidates.</td></tr>')+'</table></div>'+
+ '<div class="card"><h3>Existing HQ invoices ('+billingInvoices.length+')</h3>'+(billingLoaded?'':'<p class="error">Invoice data unavailable.</p>')+'<table><tr><th>Customer</th><th>Amount</th><th>Due</th><th>Status</th></tr>'+(invoiceRows||'<tr><td colspan="4">No invoices recorded.</td></tr>')+'</table></div>';
 }
 
 function payrollJobDate(j){return j.finished_at?String(j.finished_at).slice(0,10):j.scheduled_date}
