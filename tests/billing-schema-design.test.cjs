@@ -34,3 +34,15 @@ test('payment inserts require owner identity and cannot begin voided',()=>{
  assert.match(sql,/new\.voided_at is not null or new\.void_reason is not null/);
  assert.match(sql,/Only an authenticated owner may record payments/);
 });
+
+test('no billing cycle can be marked sent before an audited gateway exists',()=>{
+ assert.match(sql,/create or replace function public\.billing_cycle_send_guard\(\)/);
+ assert.match(sql,/if new\.status='sent' then/);
+ assert.match(sql,/Sending disabled until owner-approved server-side billing gateway is live/);
+ assert.match(sql,/before insert or update of status,subscription_id on public\.billing_cycles/);
+});
+test('cycle approval requires active verified subscription',()=>{
+ assert.match(sql,/new\.status='approved'/);
+ assert.match(sql,/s\.active=true and s\.verified_against_lawnbuddy=true/);
+ assert.match(sql,/s\.verified_at is not null/);
+});
