@@ -1,0 +1,30 @@
+name: Green Team HQ staging checks
+on:
+  push:
+    branches: [autopay-fix-review]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  billing-safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check embedded application JavaScript syntax
+        run: |
+          node - <<'NODE'
+          const fs=require('node:fs');
+          const html=fs.readFileSync('index.html','utf8');
+          const start=html.indexOf('<script>\n'),end=html.indexOf('</script></body>');
+          if(start<0||end<=start)throw new Error('Cannot locate application script');
+          new Function(html.slice(start+9,end));
+          console.log('Embedded JavaScript syntax OK');
+          NODE
+      - name: Run billing reconciliation regression tests
+        run: node --test tests/billing-draft-balance.test.cjs
