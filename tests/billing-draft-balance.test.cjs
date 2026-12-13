@@ -1,14 +1,13 @@
 // Run with: node --test tests/billing-draft-balance.test.cjs
 // Isolated copy of the staging calculator's contract. No database or payment processor calls.
 const test=require('node:test'),assert=require('node:assert/strict');
-function balance(p,month,drafts){
- const charge=Math.round(Number(p.customer_price)*100);
- if(!Number.isSafeInteger(charge)||charge<0)return {status:'Invalid price',due:null,credit:null,paid:null};
- const matching=drafts.filter(x=>x.pricing_id===p.id&&x.customer_id===p.customer_id&&x.period===month);
- const paid=matching.reduce((sum,x)=>sum+Math.round(Number(x.amount)*100),0);
- if(!Number.isSafeInteger(paid)||paid<0)return {status:'Invalid payment',due:null,credit:null,paid:null};
- return {status:paid===0?'No draft payment':paid<charge?'Partial draft':paid===charge?'Covered by drafts':'Draft overpayment',due:Math.max(0,charge-paid)/100,credit:Math.max(0,paid-charge)/100,paid:paid/100};
-}
+// Exercise the actual calculator in index.html rather than a duplicated test implementation.
+const fs=require('node:fs'),path=require('node:path');
+const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+const start=html.indexOf('function billingDraftBalance(');
+const end=html.indexOf('function billingDraftReconciliation(){',start);
+assert.ok(start>=0&&end>start,'billing calculator must exist in index.html');
+const balance=new Function(html.slice(start,end)+'return billingDraftBalance;')();
 const p={id:'subscription-A',customer_id:'customer-1',customer_price:200};
 const draft=(amount,pricing_id='subscription-A',customer_id='customer-1',period='2026-12')=>({amount,pricing_id,customer_id,period});
 test('no draft leaves full amount',()=>assert.deepEqual(balance(p,'2026-12',[]),{status:'No draft payment',due:200,credit:0,paid:0}));
@@ -17,3 +16,14 @@ test('full payment covers the draft price',()=>assert.equal(balance(p,'2026-12',
 test('overpayment appears as excess, not negative due',()=>assert.deepEqual(balance(p,'2026-12',[draft(220)]),{status:'Draft overpayment',due:0,credit:20,paid:220}));
 test('different property, customer and billing month are excluded',()=>assert.equal(balance(p,'2026-12',[draft(30,'subscription-B'),draft(50,'subscription-A','customer-2'),draft(40,'subscription-A','customer-1','2027-01')]).paid,0));
 test('invalid subscription amount cannot be treated as paid',()=>assert.equal(balance({...p,customer_price:-1},'2026-12',[]).status,'Invalid price'));
+
+test('negative and malformed drafts cannot reduce the balance',()=>{
+ for(const amount of [-5,NaN,Infinity,1.001]){
+  const result=balance(p,'2026-12',[draft(amount)]);
+  assert.equal(result.status,'Invalid payment');
+  assert.equal(result.due,null);
+ }
+});
+test('payment for another month cannot affect this month',()=>{
+ assert.equal(balance(p,'2026-12',[draft(200,'subscription-A','customer-1','2027-01')]).due,200);
+});
