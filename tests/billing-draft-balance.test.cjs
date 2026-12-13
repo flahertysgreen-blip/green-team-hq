@@ -104,5 +104,5 @@ test('calendar drag and drop confirms before saving and guards completed jobs',(
  assert.match(html,/j\.status==='Completed'/);
  assert.match(html,/ondragover="calendarDragOver\(event\)"/);
  assert.match(html,/ondrop="calendarDrop\(event/);
- assert.match(html,/on_dragstart="calendarDragStart\(event/);
+ assert.match(html,/ondragstart="calendarDragStart\(event/);
 });
