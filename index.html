@@ -799,10 +799,21 @@ async function dispatchSaveWorkerRoute(workerId){
   if(Number(result.data)!==snapshot.length)throw Error('The database returned an unexpected saved stop count. Refresh and verify.');
   const reloaded=await reload();
   if(!reloaded)throw Error('Save returned success, but reload failed. Refresh before further changes.');
-  const confirmed=dbAssignments.filter(a=>a.contractor_id===workerId&&dayJobIds.has(a.job_id));
-  const expected=new Map(snapshot.map((a,i)=>[a.id,i+1]));
-  if(confirmed.length!==snapshot.length||confirmed.some(a=>expected.get(a.id)!==a.route_stop_order)){
-    throw Error('Database save returned success, but the refreshed stop order did not match. Verify before retrying.');
+  // Verify the exact saved assignment IDs directly from the server. The general
+  // dashboard reload may show only a capped subset of historical jobs.
+  const confirmed=[];
+  for(let offset=0;offset<snapshot.length;offset+=200){
+   const assignmentIds=snapshot.slice(offset,offset+200).map(a=>a.id);
+   const page=await client.from('job_assignments').select('id,job_id,contractor_id,route_stop_order').in('id',assignmentIds);
+   if(page.error)throw page.error;
+   confirmed.push(...(page.data||[]));
+  }
+  const expected=new Map(snapshot.map((a,i)=>[a.id,{job_id:a.job_id,order:i+1}]));
+  if(confirmed.length!==snapshot.length||confirmed.some(a=>{
+   const target=expected.get(a.id);
+   return !target||a.job_id!==target.job_id||a.contractor_id!==workerId||a.route_stop_order!==target.order;
+  })){
+    throw Error('Database save returned success, but direct server verification did not match. Verify before retrying.');
   }
   delete dispatchWorkerDrafts[day+'|'+workerId];
   delete dispatchWorkerDraftSnapshots[day+'|'+workerId];
