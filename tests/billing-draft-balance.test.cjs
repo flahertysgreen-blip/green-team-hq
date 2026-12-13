@@ -203,3 +203,13 @@ test('route workload estimate includes explicit manual driving assumptions',()=>
  assert.deepEqual(x.crewWorkloadSummary(),{stops:12,onsiteMinutes:480,drivingMinutes:110,minutes:590,hours:9,remaining:50});
  assert.match(html,/manual assumption, not Google Maps traffic data/);
 });
+
+test('crew capacity comparison counts assignments without treating completed work as future workload',()=>{
+ const start=html.indexOf('function crewDailyLoadComparison(');
+ const end=html.indexOf('function crewRouteBatches(',start);
+ assert.ok(start>=0&&end>start);
+ const calculate=new Function('crewFilterOptions','jobs','crewDate','crewDay','assignmentDemo','crewMinutesPerStop','crewMinutesBetweenStops',html.slice(start,end)+'return crewDailyLoadComparison');
+ const result=calculate(()=>['Derek','Sarah'],[{id:'a',status:'Available'},{id:'b',status:'Completed'},{id:'c',status:'Available'}],()=> '2026-12-18','2026-12-18',{a:{people:{Derek:{},Sarah:{}}},b:{people:{Derek:{}}},c:{people:{Derek:{}}}},35,15)();
+ assert.deepEqual(result.map(x=>[x.name,x.stops,x.minutes,x.remaining]),[['Derek',2,85,395],['Sarah',1,35,445]]);
+ assert.match(html,/Daily crew workload comparison/);
+});
