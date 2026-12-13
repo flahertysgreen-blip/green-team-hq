@@ -761,6 +761,7 @@ async function dispatchSaveWorkerRoute(workerId){
  if(snapshot.some(a=>!a?.id))return alert('Missing assignment records. Refresh first.');
  if(!confirm('Save '+route.length+' stops as '+worker.name+' individual route for '+day+'? Route order only; pay and scheduling stay unchanged.'))return;
  workerRouteSavePending=true;
+ let rpcSaved=false;
  try{
   const owner=await client.from('owner_accounts').select('user_id').eq('user_id',session.user.id).maybeSingle();
   if(owner.error||!owner.data)throw Error('Owner access could not be verified.');
@@ -797,6 +798,7 @@ async function dispatchSaveWorkerRoute(workerId){
   const result=await client.rpc('green_team_save_worker_route',{p_contractor_id:workerId,p_day:day,p_stops:payload});
   if(result.error)throw result.error;
   if(Number(result.data)!==snapshot.length)throw Error('The database returned an unexpected saved stop count. Refresh and verify.');
+  rpcSaved=true;
   // Verify the exact saved assignment IDs directly from the server before any
   // general dashboard refresh can reset the assignment cache.
   // A dashboard reload may show only a capped subset of historical jobs.
@@ -839,7 +841,16 @@ async function dispatchSaveWorkerRoute(workerId){
    show('Saved and verified '+result.data+' individual stops for '+worker.name+' on '+day+'.');
   }
  }catch(e){
-  show('Worker route save not confirmed: '+(e?.message||String(e))+'. Review the latest route before retrying.',true);
+  if(rpcSaved){
+   // An RPC can commit even if subsequent verification loses network access.
+   // Do not encourage a blind retry of a potentially completed write.
+   delete dispatchWorkerDrafts[day+'|'+workerId];
+   delete dispatchWorkerDraftSnapshots[day+'|'+workerId];
+   assignmentReady=false;
+   show('Database accepted the route save, but verification was interrupted: '+(e?.message||String(e))+'. Reload assignments and inspect the saved order before making another change. Do not retry the save blindly.',true);
+  }else{
+   show('Worker route save not confirmed: '+(e?.message||String(e))+'. Refresh assignments and check the saved route before retrying.',true);
+  }
  }finally{workerRouteSavePending=false;render();}
 }
 async function dispatchCopyWorkerRoute(workerId){
