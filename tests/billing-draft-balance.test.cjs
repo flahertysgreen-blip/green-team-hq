@@ -190,3 +190,15 @@ test('large crew routes are split into ordered map groups with no lost stops',()
  assert.match(html,/Map group/);
  assert.match(html,/crewOpenMapBatch\(/);
 });
+
+test('route workload estimate counts selected stops and excludes driving time',()=>{
+ const start=html.indexOf('let crewMinutesPerStop=');
+ const end=html.indexOf('function crewRouteBatches(',start);
+ assert.ok(start>=0&&end>start);
+ const calculate=new Function('crewOrdered','renderCrew','alert',html.slice(start,end)+'return {crewWorkloadSummary,crewSetMinutesPerStop}');
+ const x=calculate(()=>Array.from({length:12},(_,i)=>({id:i})),()=>{},()=>{});
+ assert.deepEqual(x.crewWorkloadSummary(),{stops:12,minutes:420,hours:7,remaining:0});
+ x.crewSetMinutesPerStop('40');
+ assert.deepEqual(x.crewWorkloadSummary(),{stops:12,minutes:480,hours:8,remaining:0});
+ assert.match(html,/driving time not included/);
+});
