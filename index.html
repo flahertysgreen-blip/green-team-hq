@@ -693,11 +693,19 @@ function dispatchCrewWorkload(){
  }).filter(r=>r.assigned||dispatchCrewSelection.includes(r.name)).sort((a,b)=>b.assigned-a.assigned||a.name.localeCompare(b.name));
  return `<div class="card"><h3>Daily crew workload · ${safe(assignmentDate)}</h3><p class="muted">Shows saved assignments per worker for this date. A job with two workers counts once for each worker. Counts do not estimate travel or job duration.</p>${rows.length?`<div class="list">${rows.map(r=>`<div class="row"><span>${safe(r.name)}</span><span><b>${r.assigned}</b> jobs · ${r.accepted} accepted</span></div>`).join('')}</div>`:'<p class="muted">No workers assigned for this date yet.</p>'}</div>`;
 }
+function dispatchMoveStop(id,direction){
+ const available=new Set(jobs.filter(j=>j.scheduled_date===assignmentDate&&!dbAssignments.some(a=>a.job_id===j.id)).map(j=>j.id));
+ dispatchSelectedJobs=dispatchSelectedJobs.filter(x=>available.has(x));
+ const i=dispatchSelectedJobs.indexOf(id),next=i+direction;
+ if(i<0||next<0||next>=dispatchSelectedJobs.length)return;
+ [dispatchSelectedJobs[i],dispatchSelectedJobs[next]]=[dispatchSelectedJobs[next],dispatchSelectedJobs[i]];
+ renderAssignments();
+}
 function dispatchPreview(){
- const selected=jobs.filter(j=>j.scheduled_date===assignmentDate&&dispatchSelectedJobs.includes(j.id)&&!dbAssignments.some(a=>a.job_id===j.id));
- if(!selected.length)return '<p class="muted">Select stops above to preview the route before dispatching.</p>';
- const ordered=[...selected].sort((a,b)=>(Number(a.route_stop_order)||9999)-(Number(b.route_stop_order)||9999));
- return `<div style="margin-top:12px;padding:12px;border:1px solid #ddd;border-radius:8px"><b>Dispatch preview · ${ordered.length} stops</b><p class="muted">Crew: ${dispatchCrewSelection.length?dispatchCrewSelection.map(safe).join(' + '):'Choose workers above'} · Date: ${safe(assignmentDate)}</p><ol>${ordered.map(j=>`<li>${safe(nameFor(propFor(j))||'Customer')} — ${safe(propFor(j)?.address||'Address unavailable')} ${j.route_stop_order!=null?`(stop ${safe(j.route_stop_order)})`:''}</li>`).join('')}</ol><p class="muted">Stop order is the saved order, not optimized driving directions. This is a preview only; nothing has been sent.</p></div>`;
+ const available=new Map(jobs.filter(j=>j.scheduled_date===assignmentDate&&!dbAssignments.some(a=>a.job_id===j.id)).map(j=>[j.id,j]));
+ const ordered=dispatchSelectedJobs.map(id=>available.get(id)).filter(Boolean);
+ if(!ordered.length)return '<p class="muted">Select stops above to preview the route before dispatching.</p>';
+ return `<div style="margin-top:12px;padding:12px;border:1px solid #ddd;border-radius:8px"><b>Dispatch preview · ${ordered.length} stops</b><p class="muted">Crew: ${dispatchCrewSelection.length?dispatchCrewSelection.map(safe).join(' + '):'Choose workers above'} · Date: ${safe(assignmentDate)}</p><ol>${ordered.map((j,i)=>`<li style="padding:4px 0">${safe(nameFor(propFor(j))||'Customer')} — ${safe(propFor(j)?.address||'Address unavailable')} <button type="button" aria-label="Move stop up" onclick="dispatchMoveStop('${safe(j.id)}',-1)" ${i===0?'disabled':''}>↑</button> <button type="button" aria-label="Move stop down" onclick="dispatchMoveStop('${safe(j.id)}',1)" ${i===ordered.length-1?'disabled':''}>↓</button></li>`).join('')}</ol><p class="muted">Use arrows to arrange your planning preview. This order is not saved to the database or sent to employees. Dispatch only offers the selected jobs; it does not optimize driving directions.</p></div>`;
 }
 function dispatchQuickPanel(){
  const dayJobs=jobs.filter(j=>j.scheduled_date===assignmentDate&&[j.service_type,nameFor(propFor(j)),propFor(j)?.address].join(' ').toLowerCase().includes(assignmentFilter.toLowerCase()));
