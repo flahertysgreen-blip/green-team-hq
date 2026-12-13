@@ -42,6 +42,33 @@ BEGIN
  EXCEPTION WHEN OTHERS THEN
   IF SQLERRM='Nonowner was accepted' THEN RAISE; END IF;
  END;
+ -- Reject duplicate IDs and preserve the already saved sequence.
+ BEGIN
+  PERFORM public.green_team_save_worker_route('11111111-1111-1111-1111-111111111111','2026-12-14',
+   '[{"id":"bbbbbbbb-0000-0000-0000-000000000002","expected_order":1,"expected_status":"accepted"},{"id":"bbbbbbbb-0000-0000-0000-000000000002","expected_order":1,"expected_status":"accepted"}]'::jsonb);
+  RAISE EXCEPTION 'Duplicate assignment was accepted';
+ EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM='Duplicate assignment was accepted' THEN RAISE; END IF;
+ END;
+ IF (SELECT route_stop_order FROM public.job_assignments WHERE id='aaaaaaaa-0000-0000-0000-000000000001')<>2
+ THEN RAISE EXCEPTION 'Rejected save changed existing order'; END IF;
+ -- Reject another worker's assignment and a mismatched service day.
+ BEGIN
+  PERFORM public.green_team_save_worker_route('22222222-2222-2222-2222-222222222222','2026-12-14',
+   '[{"id":"aaaaaaaa-0000-0000-0000-000000000001","expected_order":2,"expected_status":"accepted"}]'::jsonb);
+  RAISE EXCEPTION 'Wrong-worker assignment was accepted';
+ EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM='Wrong-worker assignment was accepted' THEN RAISE; END IF;
+ END;
+ BEGIN
+  PERFORM public.green_team_save_worker_route('11111111-1111-1111-1111-111111111111','2026-12-15',
+   '[{"id":"bbbbbbbb-0000-0000-0000-000000000002","expected_order":1,"expected_status":"accepted"}]'::jsonb);
+  RAISE EXCEPTION 'Wrong-day assignment was accepted';
+ EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM='Wrong-day assignment was accepted' THEN RAISE; END IF;
+ END;
+ IF (SELECT route_stop_order FROM public.job_assignments WHERE id='cccccccc-0000-0000-0000-000000000003') IS NOT NULL
+ THEN RAISE EXCEPTION 'Rejected save changed another worker'; END IF;
  RAISE NOTICE 'Worker route integration assertions passed';
 END
 $test$;
