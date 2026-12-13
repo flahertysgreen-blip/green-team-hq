@@ -34,3 +34,9 @@ test('payload size, IDs, and per-worker date are checked',()=>{
  assert.match(normalized,/item->>'id'\)\s*!~\*/i);
  assert.match(normalized,/a\.contractor_id\s*=\s*p_contractor_id\s+AND\s+j\.scheduled_date\s*=\s*p_day/i);
 });
+
+test('transaction rejects assignment status changed after preview',()=>{
+ assert.match(normalized,/item\s*\?\s*'expected_status'/i);
+ assert.match(normalized,/jsonb_typeof\(item->'expected_status'\)\s*<>\s*'string'/i);
+ assert.match(normalized,/a\.status\s+IS\s+DISTINCT\s+FROM\s+item->>'expected_status'/i);
+});
