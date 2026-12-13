@@ -183,3 +183,15 @@ test('route verification precedes refresh and distinguishes refresh failure from
  assert.match(save,/dashboard refresh failed/);
  assert.match(save,/Reload the page before editing routes again/);
 });
+
+test('interrupted verification after successful RPC blocks blind route retry',()=>{
+ const begin=owner.indexOf('async function dispatchSaveWorkerRoute(workerId)');
+ const end=owner.indexOf('async function dispatchCopyWorkerRoute(workerId)',begin);
+ const save=owner.slice(begin,end);
+ assert.match(save,/let rpcSaved=false/);
+ assert.match(save,/rpcSaved=true/);
+ assert.match(save,/if\(rpcSaved\)/);
+ assert.match(save,/assignmentReady=false/);
+ assert.match(save,/Do not retry the save blindly/);
+ assert.ok(save.indexOf('rpcSaved=true')<save.indexOf('const confirmed=[]'));
+});
