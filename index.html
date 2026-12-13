@@ -595,6 +595,11 @@ async function dispatchReplaceWorker(jobId,oldId,newId){
   if(readError)return alert('Could not verify assignments: '+readError.message);
   const old=(latest||[]).find(a=>a.contractor_id===oldId);
   if(!old)return alert('The original assignment has changed. Refresh before trying again.');
+  const cached=dbAssignments.find(a=>a.id===old.id);
+  if(!cached||String(cached.status||'').toLowerCase()!==String(old.status||'').toLowerCase()||
+    !!cached.accepted_at!==!!old.accepted_at||!!cached.pay_approved!==!!old.pay_approved||
+    Number(cached.agreed_pay??-1)!==Number(old.agreed_pay??-1))
+    return alert('This job changed since the last refresh. Refresh saved assignments before replacing a worker.');
   if(String(old.status||'').toLowerCase()!=='offered'||old.accepted_at||old.pay_approved||old.agreed_pay!=null)
     return alert('This assignment has acceptance or pay history. Review it individually; quick replacement is disabled.');
   if((latest||[]).some(a=>a.contractor_id===newId))return alert('That worker is already on this job.');
@@ -603,9 +608,12 @@ async function dispatchReplaceWorker(jobId,oldId,newId){
   if(insertError)return alert('Replacement not saved: '+insertError.message);
   const {data:removed,error:deleteError}=await client.from('job_assignments').delete().eq('id',old.id).eq('status',old.status).is('accepted_at',null).is('agreed_pay',null).eq('pay_approved',false).select('id');
   if(deleteError||!removed?.length){
-    await client.from('job_assignments').delete().eq('id',inserted.id);
+    const {data:rollback,error:rollbackError}=await client.from('job_assignments').delete()
+      .eq('id',inserted.id).eq('status','Offered').is('accepted_at',null).is('agreed_pay',null).eq('pay_approved',false).select('id');
     await loadRealAssignments();renderAssignments();
-    return alert('Could not remove the original assignment. The new offer was rolled back where possible. Refresh and review this job.');
+    return alert(rollbackError||!rollback?.length
+      ?'Original worker was not removed, and the new offer could not safely be rolled back. Review both workers on this job.'
+      :'Original worker was not removed. The replacement offer was rolled back. Refresh and review this job.');
   }
   await loadRealAssignments();renderAssignments();
   alert('Worker changed for this job only. Other dates and customer schedules remain unchanged.');
