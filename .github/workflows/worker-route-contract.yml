@@ -58,3 +58,5 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f docs/worker-route-sql-review.sql
       - name: Execute transaction integration assertions
         run: psql -v ON_ERROR_STOP=1 -f tests/worker-route-pg-integration.sql
+      - name: Verify database function grants and anonymous-role rejection
+        run: psql -v ON_ERROR_STOP=1 -f tests/worker-route-pg-permissions.sql
