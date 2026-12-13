@@ -431,16 +431,27 @@ let workerRouteSchemaReady=false;
 let workerRouteSavePending=false;
 async function loadRealAssignments(){
   assignmentReady=false;workerRouteSchemaReady=false;dbContractors=[];dbAssignments=[];assignmentDemo={};
-  let [c,a]=await Promise.all([
-    client.from('contractors').select('id,name,active,user_id').eq('active',true),
-    client.from('job_assignments').select('id,job_id,contractor_id,status,accepted_at,route_stop_order')
-  ]);
+  // Page through assignments using a stable key: the API's default row cap
+  // must never silently hide a worker's scheduled stops.
+  const c=await client.from('contractors').select('id,name,active,user_id').eq('active',true);
+  if(c.error){show('Assignments could not be loaded: '+c.error.message,true);return false}
+  async function readAssignmentPages(columns){
+    const rows=[];
+    for(let offset=0;;offset+=500){
+      const page=await client.from('job_assignments').select(columns).order('id',{ascending:true}).range(offset,offset+499);
+      if(page.error)return {error:page.error,data:[]};
+      rows.push(...(page.data||[]));
+      if((page.data||[]).length<500)break;
+    }
+    return {error:null,data:rows};
+  }
+  let a=await readAssignmentPages('id,job_id,contractor_id,status,accepted_at,route_stop_order');
   // Keep existing production schema usable until the worker-specific order column is approved.
   if(a.error&&['42703','PGRST204'].includes(String(a.error.code||''))&&/route_stop_order/i.test(a.error.message||'')){
-    a=await client.from('job_assignments').select('id,job_id,contractor_id,status,accepted_at');
+    a=await readAssignmentPages('id,job_id,contractor_id,status,accepted_at');
   }
-  if(c.error||a.error){show('Assignments could not be loaded: '+(c.error||a.error).message,true);return false}
-  workerRouteSchemaReady=!!(a.data||[]).length&&Object.prototype.hasOwnProperty.call(a.data[0],'route_stop_order');
+  if(a.error){show('Assignments could not be loaded: '+a.error.message,true);return false}
+  workerRouteSchemaReady=!!a.data.length&&Object.prototype.hasOwnProperty.call(a.data[0],'route_stop_order');
   const pay=await client.rpc('green_team_owner_assignment_pay');if(pay.error){show('Owner assignment pay could not be loaded: '+pay.error.message,true);return false}const payById=new Map((pay.data||[]).map(p=>[p.id,p]));dbContractors=c.data||[];dbAssignments=(a.data||[]).map(row=>({...row,agreed_pay:payById.get(row.id)?.agreed_pay??null,pay_approved:!!payById.get(row.id)?.pay_approved}));
   // Only show server-saved assignments. The old browser-only sandbox is never uploaded automatically.
   assignmentDemo={};
