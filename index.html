@@ -76,7 +76,7 @@ async function submitReschedule(e,id){
  if(newDate===j.scheduled_date)return alert('Choose a different date.');
  const count=jobs.filter(x=>x.id!==id&&x.scheduled_date===newDate).length;
  if(!confirm('Move '+nameFor(propFor(j))+' from '+j.scheduled_date+' to '+newDate+'? Reason: '+reason+'. There are '+count+' other jobs that day. '+calendarConflictWarning([id],newDate)+' This changes staging only.'))return;
- const {data:updated,error}=await client.from('jobs').update({scheduled_date:newDate}).eq('id',id).eq('scheduled_date',j.scheduled_date).select('id').maybeSingle();
+ const {data:updated,error}=await client.from('jobs').update({scheduled_date:newDate,route_stop_order:null}).eq('id',id).eq('scheduled_date',j.scheduled_date).select('id').maybeSingle();
  if(error)return show('Move failed: '+error.message,true);
  if(!updated)return show('Job changed elsewhere or could not be updated. Refresh before retrying.',true);
  closeModal();chosen=newDate;month=newDate.slice(0,7);await reload();show('Job moved to '+newDate+' ('+reason+'). No customer notification sent.');
@@ -102,7 +102,7 @@ async function submitBulkReschedule(e){
  const button=e.target.querySelector('button[type="submit"]');button.disabled=true;
  let moved=0,failed=0;
  for(const j of eligible){
-  const {data:updated,error}=await client.from('jobs').update({scheduled_date:newDate}).eq('id',j.id).eq('scheduled_date',source).neq('status','Completed').select('id').maybeSingle();
+  const {data:updated,error}=await client.from('jobs').update({scheduled_date:newDate,route_stop_order:null}).eq('id',j.id).eq('scheduled_date',source).neq('status','Completed').select('id').maybeSingle();
   if(error||!updated)failed++;else moved++;
  }
  closeModal();if(moved){chosen=newDate;month=newDate.slice(0,7);}
@@ -131,7 +131,7 @@ async function calendarDrop(event,newDate){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(newDate))return;
  const count=jobs.filter(x=>x.id!==id&&x.scheduled_date===newDate).length;
  if(!confirm('Move '+nameFor(propFor(j))+' from '+j.scheduled_date+' to '+newDate+'? Destination has '+count+' other jobs. '+calendarConflictWarning([id],newDate)+' Only this visit moves; no customer notification is sent.'))return;
- const {data:updated,error}=await client.from('jobs').update({scheduled_date:newDate}).eq('id',id).eq('scheduled_date',j.scheduled_date).neq('status','Completed').select('id').maybeSingle();
+ const {data:updated,error}=await client.from('jobs').update({scheduled_date:newDate,route_stop_order:null}).eq('id',id).eq('scheduled_date',j.scheduled_date).neq('status','Completed').select('id').maybeSingle();
  if(error)return show('Move failed: '+error.message,true);
  if(!updated)return show('Job changed elsewhere. Refresh and try again.',true);
  chosen=newDate;month=newDate.slice(0,7);
