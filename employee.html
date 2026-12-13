@@ -37,7 +37,11 @@ async function loadRoute(){
  loadedRouteDate=null;$('printRoute').disabled=true;$('printedDate').textContent='';$('routeSummary').textContent='';
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return status('Choose a valid date.',true);
  status('Loading your route…');$('stops').textContent='';
- const {data:assignments,error:aError}=await db.from('job_assignments').select('job_id,status').eq('contractor_id',employee.id);
+ let assignmentResult=await db.from('job_assignments').select('job_id,status,route_stop_order').eq('contractor_id',employee.id);
+ if(assignmentResult.error&&['42703','PGRST204'].includes(String(assignmentResult.error.code||''))&&/route_stop_order/i.test(assignmentResult.error.message||'')){
+  assignmentResult=await db.from('job_assignments').select('job_id,status').eq('contractor_id',employee.id);
+ }
+ const {data:assignments,error:aError}=assignmentResult;
  if(request!==routeRequest||employee?.id!==workerId)return;
  if(aError)return status('Could not load assignments: '+aError.message,true);
  const visibleAssignments=(assignments||[]).filter(a=>['offered','assigned','accepted'].includes(String(a.status||'').toLowerCase()));const ids=[...new Set(visibleAssignments.map(a=>a.job_id))];const actionable=new Set(visibleAssignments.filter(a=>['assigned','accepted'].includes(String(a.status).toLowerCase())).map(a=>a.job_id));
@@ -48,14 +52,17 @@ async function loadRoute(){
  const propIds=[...new Set((jobs||[]).map(j=>j.property_id).filter(Boolean))];
  let props=[];
  if(propIds.length){const result=await db.from('properties').select('id,property_name,address,city,state,zip_code').in('id',propIds);if(request!==routeRequest||employee?.id!==workerId)return;if(result.error)return status('Could not load job addresses: '+result.error.message,true);props=result.data||[]}
- // A saved job stop order is shared across workers; offered jobs remain visible but cannot be started.
- // Keep unordered stops deterministic, without claiming a planned order was saved.
+ // Assignment-specific order takes precedence after migration; legacy shared order remains supported.
+ const assignmentByJob=new Map(visibleAssignments.map(a=>[a.job_id,a]));
+ const rank=j=>{
+  const own=assignmentByJob.get(j.id)?.route_stop_order;
+  if(own!=null&&Number.isFinite(Number(own)))return [0,Number(own)];
+  if(j.route_stop_order!=null&&Number.isFinite(Number(j.route_stop_order)))return [1,Number(j.route_stop_order)];
+  return [2,0];
+ };
  const orderedJobs=[...(jobs||[])].sort((a,b)=>{
-   const ao=Number(a.route_stop_order),bo=Number(b.route_stop_order);
-   const av=a.route_stop_order!=null&&Number.isFinite(ao),bv=b.route_stop_order!=null&&Number.isFinite(bo);
-   if(av!==bv)return av?-1:1;
-   if(av&&ao!==bo)return ao-bo;
-   return String(a.id).localeCompare(String(b.id));
+  const ar=rank(a),br=rank(b);
+  return ar[0]-br[0]||ar[1]-br[1]||String(a.id).localeCompare(String(b.id));
  });
  const byId=new Map(props.map(p=>[p.id,p]));const activityResult=(jobs||[]).length?await db.from('job_activity').select('job_id,event_type,created_at').in('job_id',(jobs||[]).map(j=>j.id)).eq('contractor_id',employee.id).order('created_at',{ascending:false}):{data:[],error:null};if(request!==routeRequest||employee?.id!==workerId)return;if(activityResult.error)return status('Could not load job activity: '+activityResult.error.message,true);const latest=new Map();for(const a of activityResult.data||[])if(!latest.has(a.job_id))latest.set(a.job_id,a.event_type);
  const counts={notStarted:0,started:0,completed:0,offers:0};for(const j of orderedJobs){if(!actionable.has(j.id)){counts.offers++;continue}const state=latest.get(j.id);if(state==='completed')counts.completed++;else if(state==='started')counts.started++;else counts.notStarted++} $('routeSummary').textContent=(jobs||[]).length+' stops · '+counts.completed+' completed · '+counts.started+' started · '+counts.notStarted+' not started'+(counts.offers?' · '+counts.offers+' offered':'');
