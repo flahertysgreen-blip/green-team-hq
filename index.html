@@ -704,13 +704,22 @@ function dispatchWorkerRouteAudit(workerId){
  const worker=dbContractors.find(c=>c.id===workerId);
  if(!worker)return '<p class="muted">Worker unavailable.</p>';
  const route=dispatchWorkerRouteJobs(workerId);
- const missing=route.filter(j=>!String(propFor(j)?.address||'').trim());
- const unordered=route.filter(j=>j.route_stop_order==null);
- const offers=route.filter(j=>dbAssignments.some(a=>a.job_id===j.id&&a.contractor_id===workerId&&String(a.status||'').toLowerCase()==='offered'));
- const duplicateOrders=new Map();
- for(const j of route)if(j.route_stop_order!=null){const key=String(j.route_stop_order);duplicateOrders.set(key,(duplicateOrders.get(key)||0)+1)}
- const duplicateCount=[...duplicateOrders.values()].filter(n=>n>1).length;
- return '<p class="muted">Route check: '+route.length+' stops · '+offers.length+' offers awaiting action · '+missing.length+' missing addresses · '+unordered.length+' without saved order'+(duplicateCount?' · '+duplicateCount+' repeated stop numbers':'')+'.</p>';
+ const problems=[];
+ const byOrder=new Map();
+ for(const j of route)if(j.route_stop_order!=null){
+  const key=String(j.route_stop_order);
+  if(!byOrder.has(key))byOrder.set(key,[]);
+  byOrder.get(key).push(j);
+ }
+ for(const j of route){
+  const reasons=[];
+  if(!String(propFor(j)?.address||'').trim())reasons.push('Address missing');
+  if(j.route_stop_order==null)reasons.push('Stop order not saved');
+  if(j.route_stop_order!=null&&(byOrder.get(String(j.route_stop_order))||[]).length>1)reasons.push('Repeated stop number '+j.route_stop_order);
+  if(dbAssignments.some(a=>a.job_id===j.id&&a.contractor_id===workerId&&String(a.status||'').toLowerCase()==='offered'))reasons.push('Offer awaiting action');
+  if(reasons.length)problems.push({j,reasons});
+ }
+ return `<div style="margin:8px 0"><p class="muted"><b>Route check:</b> ${route.length} stops · ${problems.length} with items to review.</p>${problems.length?`<details><summary style="cursor:pointer">Show ${problems.length} stops needing review</summary><ul>${problems.map(({j,reasons})=>`<li><b>${safe(nameFor(propFor(j))||'Customer')}</b> — ${safe(propFor(j)?.address||'Address unavailable')}<div class="muted">${reasons.map(safe).join(' · ')}</div></li>`).join('')}</ul></details>`:'<p class="muted">No missing addresses, pending offers, or stop-order issues found for this worker.</p>'}</div>`;
 }
 function dispatchExportWorkerCsv(workerId){
  const worker=dbContractors.find(c=>c.id===workerId);
