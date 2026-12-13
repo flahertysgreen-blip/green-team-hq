@@ -762,6 +762,7 @@ async function dispatchSaveWorkerRoute(workerId){
  if(!confirm('Save '+route.length+' stops as '+worker.name+' individual route for '+day+'? Route order only; pay and scheduling stay unchanged.'))return;
  workerRouteSavePending=true;
  let rpcSaved=false;
+ let rpcAttempted=false;
  try{
   const owner=await client.from('owner_accounts').select('user_id').eq('user_id',session.user.id).maybeSingle();
   if(owner.error||!owner.data)throw Error('Owner access could not be verified.');
@@ -795,6 +796,7 @@ async function dispatchSaveWorkerRoute(workerId){
   const latestRouteIds=dispatchWorkerRouteJobs(workerId).map(j=>j.id);
   if(latestRouteIds.length!==route.length||route.some((j,i)=>j.id!==latestRouteIds[i]))throw Error('The planned stop order changed during verification. Review the latest route before saving.');
   const payload=snapshot.map(a=>({id:a.id,expected_order:a.route_stop_order??null,expected_status:a.status}));
+  rpcAttempted=true;
   const result=await client.rpc('green_team_save_worker_route',{p_contractor_id:workerId,p_day:day,p_stops:payload});
   if(result.error)throw result.error;
   if(Number(result.data)!==snapshot.length)throw Error('The database returned an unexpected saved stop count. Refresh and verify.');
@@ -848,8 +850,14 @@ async function dispatchSaveWorkerRoute(workerId){
    delete dispatchWorkerDraftSnapshots[day+'|'+workerId];
    assignmentReady=false;
    show('Database accepted the route save, but verification was interrupted: '+(e?.message||String(e))+'. Reload assignments and inspect the saved order before making another change. Do not retry the save blindly.',true);
+  }else if(rpcAttempted){
+   // An RPC error or lost response does not prove that its transaction rolled back.
+   delete dispatchWorkerDrafts[day+'|'+workerId];
+   delete dispatchWorkerDraftSnapshots[day+'|'+workerId];
+   assignmentReady=false;
+   show('Route save outcome is uncertain: '+(e?.message||String(e))+'. Reload assignments and inspect the saved order before attempting another save. Do not retry blindly.',true);
   }else{
-   show('Worker route save not confirmed: '+(e?.message||String(e))+'. Refresh assignments and check the saved route before retrying.',true);
+   show('Route save was not sent: '+(e?.message||String(e))+'. Refresh assignments and review the route before retrying.',true);
   }
  }finally{workerRouteSavePending=false;render();}
 }
