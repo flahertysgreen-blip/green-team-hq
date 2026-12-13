@@ -46,3 +46,13 @@ test('cycle approval requires active verified subscription',()=>{
  assert.match(sql,/s\.active=true and s\.verified_against_lawnbuddy=true/);
  assert.match(sql,/s\.verified_at is not null/);
 });
+
+test('paid billing cycles cannot be reassigned, repriced, or voided',()=>{
+ assert.match(sql,/create or replace function public\.billing_cycle_paid_lock\(\)/);
+ assert.match(sql,/p\.billing_cycle_id=old\.id and p\.voided_at is null/);
+ for(const field of ['subscription_id','billing_month','amount','invoice_id']){
+  assert.ok(sql.includes('new.'+field+' is distinct from old.'+field),'missing '+field);
+ }
+ assert.match(sql,/new\.status='void'/);
+ assert.match(sql,/before update on public\.billing_cycles/);
+});
