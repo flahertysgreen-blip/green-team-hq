@@ -747,8 +747,13 @@ async function dispatchSaveWorkerRoute(workerId){
   if(owner.error||!owner.data)throw Error('Owner access could not be verified.');
   const fresh=await client.from('job_assignments').select('id,job_id,contractor_id,route_stop_order').eq('contractor_id',workerId);
   if(fresh.error)throw fresh.error;
-  const dayJobIds=new Set(jobs.filter(j=>j.scheduled_date===day).map(j=>j.id));
+  // Read today's jobs from the server, not the cached calendar (which can be stale).
+  const dayJobs=await client.from('jobs').select('id,scheduled_date').eq('scheduled_date',day);
+  if(dayJobs.error)throw dayJobs.error;
+  const dayJobIds=new Set((dayJobs.data||[]).map(j=>j.id));
   const actual=(fresh.data||[]).filter(a=>dayJobIds.has(a.job_id));
+  // A job may have moved to another date since this preview was built.
+  if(snapshot.some(a=>!dayJobIds.has(a.job_id)))throw Error('A stop moved to another date. Refresh the route before saving.');
   if(actual.length!==snapshot.length||snapshot.some(a=>{
    const now=actual.find(x=>x.id===a.id);
    return !now||now.job_id!==a.job_id||now.route_stop_order!==a.route_stop_order;
@@ -756,10 +761,16 @@ async function dispatchSaveWorkerRoute(workerId){
   const payload=snapshot.map(a=>({id:a.id,expected_order:a.route_stop_order??null}));
   const result=await client.rpc('green_team_save_worker_route',{p_contractor_id:workerId,p_day:day,p_stops:payload});
   if(result.error)throw result.error;
-  delete dispatchWorkerDrafts[day+'|'+workerId];
+  if(Number(result.data)!==snapshot.length)throw Error('The database returned an unexpected saved stop count. Refresh and verify.');
   const reloaded=await reload();
   if(!reloaded)throw Error('Save returned success, but reload failed. Refresh before further changes.');
-  show('Saved '+result.data+' individual stops for '+worker.name+' on '+day+'.');
+  const confirmed=dbAssignments.filter(a=>a.contractor_id===workerId&&dayJobIds.has(a.job_id));
+  const expected=new Map(snapshot.map((a,i)=>[a.id,i+1]));
+  if(confirmed.length!==snapshot.length||confirmed.some(a=>expected.get(a.id)!==a.route_stop_order)){
+    throw Error('Database save returned success, but the refreshed stop order did not match. Verify before retrying.');
+  }
+  delete dispatchWorkerDrafts[day+'|'+workerId];
+  show('Saved and verified '+result.data+' individual stops for '+worker.name+' on '+day+'.');
  }catch(e){
   show('Worker route save not confirmed: '+(e?.message||String(e))+'. Review the latest route before retrying.',true);
  }finally{workerRouteSavePending=false;render();}
