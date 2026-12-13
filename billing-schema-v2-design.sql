@@ -32,7 +32,7 @@ create table if not exists public.billing_cycles (
   billing_month date not null check (extract(day from billing_month)=1),
   amount numeric(12,2) not null check (amount >= 0),
   status text not null default 'draft'
-    check (status in ('draft','held','approved','sent','paid','partial','void')),
+    check (status in ('draft','held','approved','sent','void')),
   invoice_id uuid unique references public.invoices(id) on delete restrict,
   owner_reviewed_at timestamptz,
   sent_at timestamptz,
@@ -40,9 +40,12 @@ create table if not exists public.billing_cycles (
   created_at timestamptz not null default now(),
   unique(subscription_id,billing_month),
   constraint no_unreviewed_send check (status not in ('approved','sent') or owner_reviewed_at is not null),
+  constraint no_sent_without_invoice check (status <> 'sent' or invoice_id is not null),
   constraint sent_has_timestamp check (status <> 'sent' or sent_at is not null)
 );
 
+-- Payment balances and paid/partial statuses must be DERIVED from verified allocations,
+-- not manually toggled. Cash received before an invoice is created is unallocated.
 -- Record payments with an idempotency reference when available.
 -- Invoice-linked payment is for ONE invoice; subscription/cycle can be associated
 -- through billing_cycles.invoice_id. Unallocated payments are tracked separately.
@@ -84,6 +87,41 @@ create trigger billing_payment_same_customer_trigger
  before insert or update of invoice_id,customer_id on public.billing_payment_entries
  for each row execute function public.billing_payment_same_customer();
 
+-- Keep subscription customer and property aligned with the actual pricing record.
+create or replace function public.billing_subscription_matches_pricing()
+returns trigger language plpgsql security invoker set search_path=public as $
+begin
+ if not exists (
+   select 1 from public.service_pricing sp
+   where sp.id=new.pricing_id
+     and sp.customer_id=new.customer_id
+     and sp.property_id is not distinct from new.property_id
+     and sp.price_period='monthly'
+ ) then raise exception 'Subscription does not match a monthly service pricing record'; end if;
+ return new;
+end $;
+drop trigger if exists billing_subscription_matches_pricing_trigger on public.billing_subscriptions;
+create trigger billing_subscription_matches_pricing_trigger
+ before insert or update of pricing_id,customer_id,property_id on public.billing_subscriptions
+ for each row execute function public.billing_subscription_matches_pricing();
+
+-- Only one customer's invoice may be linked to a cycle; confirm it belongs
+-- to the same customer as the subscription.
+create or replace function public.billing_cycle_invoice_matches_customer()
+returns trigger language plpgsql security invoker set search_path=public as $
+begin
+ if new.invoice_id is not null and not exists (
+   select 1 from public.invoices i
+   join public.billing_subscriptions s on s.customer_id=i.customer_id
+   where s.id=new.subscription_id and i.id=new.invoice_id
+ ) then raise exception 'Cycle invoice does not belong to subscription customer'; end if;
+ return new;
+end $;
+drop trigger if exists billing_cycle_invoice_matches_customer_trigger on public.billing_cycles;
+create trigger billing_cycle_invoice_matches_customer_trigger
+ before insert or update of invoice_id,subscription_id on public.billing_cycles
+ for each row execute function public.billing_cycle_invoice_matches_customer();
+
 -- Owner-only access. A logged-in contractor cannot read or write billing data.
 alter table public.billing_subscriptions enable row level security;
 alter table public.billing_cycles enable row level security;
@@ -103,8 +141,8 @@ grant select,insert,update,delete on public.billing_subscriptions, public.billin
 commit;
 
 -- REQUIRED BEFORE USE:
--- 1. Check pricing_id/customer_id/property_id consistency (FKs alone do not).
--- 2. Enforce paid status based on verified invoice allocations, not a UI toggle.
+-- 1. Test pricing/customer/property and cycle/invoice trigger consistency.
+-- 2. Build an immutable allocation/credit ledger; paid and partial statuses are not stored here.
 -- 3. Define credit/refund/partial-payment reconciliation and audit trail.
 -- 4. Test RLS with owner, contractor and anonymous JWTs.
 -- 5. Validate invoice duplication and SMS approval through a server-side gateway.
