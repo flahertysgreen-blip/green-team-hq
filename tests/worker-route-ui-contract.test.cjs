@@ -172,3 +172,14 @@ test('verified route save reconciles cache and warns when reload omits assignmen
  assert.match(save,/visibleCount!==confirmed\.length/);
  assert.match(save,/Refresh the date view before further editing/);
 });
+
+test('route verification precedes refresh and distinguishes refresh failure from save failure',()=>{
+ const begin=owner.indexOf('async function dispatchSaveWorkerRoute(workerId)');
+ const end=owner.indexOf('async function dispatchCopyWorkerRoute(workerId)',begin);
+ assert.ok(begin>=0&&end>begin);
+ const save=owner.slice(begin,end);
+ assert.ok(save.indexOf("select('id,job_id,contractor_id,route_stop_order').in('id',assignmentIds)")<save.indexOf('const reloaded=await reload()'));
+ assert.match(save,/Saved and independently verified/);
+ assert.match(save,/dashboard refresh failed/);
+ assert.match(save,/Reload the page before editing routes again/);
+});
