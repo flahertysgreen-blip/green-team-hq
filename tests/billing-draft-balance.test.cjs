@@ -141,3 +141,16 @@ test('crew route export omits pay and customer financial data',()=>{
  assert.doesNotMatch(exportRoute,/99|approved|agreed_pay|customer_price/);
  assert.match(html,/Copy route \(no pay details\)/);
 });
+
+test('launch readiness flags missing addresses and unassigned upcoming work',()=>{
+ const start=html.indexOf('function launchReadinessMetrics(');
+ const end=html.indexOf('function renderLaunchReadiness(',start);
+ assert.ok(start>=0&&end>start);
+ const calculate=new Function('customers','properties','jobs','assignmentDemo','today','dateAdd',html.slice(start,end)+'return launchReadinessMetrics');
+ const metric=calculate([{id:'c'}],[{id:'p',customer_id:'c',address:''}],[{id:'j',property_id:'p',scheduled_date:'2026-12-18',status:'Available'},{id:'done',property_id:'p',scheduled_date:'2026-12-18',status:'Completed'}],{},()=> '2026-12-17',()=> '2026-12-31')();
+ assert.equal(metric.upcoming,1);
+ assert.equal(metric.missingAddresses,1);
+ assert.equal(metric.upcomingUnassigned,1);
+ assert.equal(metric.upcomingMissingAddress,1);
+ assert.match(html,/Review crew assignments/);
+});
