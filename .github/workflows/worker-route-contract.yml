@@ -1,0 +1,25 @@
+name: Worker route SQL contract checks
+on:
+  push:
+    branches: [autopay-fix-review]
+    paths:
+      - 'docs/worker-route-sql-review.sql'
+      - 'tests/worker-route-sql-contract.test.cjs'
+      - '.github/workflows/worker-route-contract.yml'
+  pull_request:
+    paths:
+      - 'docs/worker-route-sql-review.sql'
+      - 'tests/worker-route-sql-contract.test.cjs'
+      - '.github/workflows/worker-route-contract.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate worker route SQL contract
+        run: node --test tests/worker-route-sql-contract.test.cjs
