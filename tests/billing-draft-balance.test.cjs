@@ -54,3 +54,12 @@ test('draft payment offers Zelle',()=>{
  const source=html.slice(html.indexOf('function billingDraftPayment('),html.indexOf('function billingCopyPaymentDrafts('));
  assert.match(source,/zelle/);
 });
+
+test('draft reconciliation totals are calculated in cents and exclude invalid entries',()=>{
+ const start=html.indexOf('function billingDraftBalance(');
+ const end=html.indexOf('function billingDraftReconciliation(',start);
+ const summary=new Function(html.slice(start,end)+'return billingDraftSummary;')();
+ const rows=[{id:'a',customer_id:'c',customer_price:200},{id:'b',customer_id:'c',customer_price:125},{id:'bad',customer_id:'c',customer_price:-1}];
+ const drafts=[{pricing_id:'a',customer_id:'c',period:'2026-12',amount:75.25},{pricing_id:'b',customer_id:'c',period:'2026-12',amount:150}];
+ assert.deepEqual(summary(rows,'2026-12',drafts),{count:3,invalid:1,listed:325,drafted:225.25,remaining:124.75,excess:25});
+});
