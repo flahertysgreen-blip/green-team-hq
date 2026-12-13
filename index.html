@@ -697,8 +697,25 @@ async function dispatchCopyWorkerRoute(workerId){
  const route=dispatchWorkerRouteJobs(workerId);
  if(!route.length)return alert('No saved assignments for this worker on this day.');
  const lines=['Flaherty\'s Green Team · Worker route','Date: '+assignmentDate,'Worker: '+worker.name,'','Saved assigned stops:',...route.flatMap((j,i)=>[(i+1)+'. '+(nameFor(propFor(j))||'Customer')+' — '+(j.service_type||'Service'),'   '+([propFor(j)?.address,propFor(j)?.city,propFor(j)?.state].filter(Boolean).join(', ')||'Address unavailable')]),'','Sequence uses shared saved job order, not a separate per-worker order. No pay or customer pricing included.'];
- const value=lines.join('\\n');
+ const value=lines.join('\n');
  try{if(!navigator.clipboard?.writeText)throw Error('Clipboard unavailable');await navigator.clipboard.writeText(value);alert('Worker route copied.')}catch(e){window.prompt('Copy worker route:',value)}
+}
+function dispatchExportWorkerCsv(workerId){
+ const worker=dbContractors.find(c=>c.id===workerId);
+ if(!worker)return alert('Worker not found. Refresh assignments.');
+ const route=dispatchWorkerRouteJobs(workerId);
+ if(!route.length)return alert('No saved assignments for this worker on this date.');
+ const cell=v=>{const raw=String(v??'');const protectedValue=/^[\s]*[=+\-@\t\r]/.test(raw)?"'"+raw:raw;return '"'+protectedValue.replace(/"/g,'""')+'"';};
+ const rows=[['Stop','Date','Worker','Customer','Service','Address','Offer status','Saved shared stop order']];
+ route.forEach((j,i)=>{
+  const p=propFor(j),assignment=dbAssignments.find(a=>a.job_id===j.id&&a.contractor_id===workerId);
+  rows.push([i+1,assignmentDate,worker.name,nameFor(p)||'',j.service_type||'',[p?.address,p?.city,p?.state,p?.zip_code].filter(Boolean).join(', '),assignment?.status||'',j.route_stop_order??'']);
+ });
+ const csv='\uFEFF'+rows.map(row=>row.map(cell).join(',')).join('\r\n');
+ const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
+ const url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download='green-team-worker-route-'+assignmentDate+'-'+worker.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.csv';
+ document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
 }
 function dispatchCrewWorkload(){
  const dayJobs=jobs.filter(j=>j.scheduled_date===assignmentDate);
@@ -707,7 +724,7 @@ function dispatchCrewWorkload(){
    const accepted=assigned.filter(j=>dbAssignments.some(a=>a.job_id===j.id&&a.contractor_id===c.id&&String(a.status||'').toLowerCase()==='accepted'));
    return {id:c.id,name:c.name,assigned:assigned.length,accepted:accepted.length};
  }).filter(r=>r.assigned||dispatchCrewSelection.includes(r.name)).sort((a,b)=>b.assigned-a.assigned||a.name.localeCompare(b.name));
- return `<div class="card"><h3>Daily crew workload · ${safe(assignmentDate)}</h3><p class="muted">Saved assignments per worker. Open a worker to review their own stops and copy a route without financial information. Stop order is still shared across the day, not saved separately for each worker.</p>${rows.length?`<div class="list">${rows.map(r=>`<details style="padding:8px 0"><summary style="cursor:pointer"><b>${safe(r.name)}</b> · ${r.assigned} jobs · ${r.accepted} accepted</summary><div style="padding:8px 0">${dispatchWorkerRouteJobs(r.id).map((j,i)=>`<p style="margin:4px 0">${i+1}. ${safe(nameFor(propFor(j))||'Customer')} — ${safe(propFor(j)?.address||'Address unavailable')}</p>`).join('')||'<p class="muted">No saved assignments yet.</p>'}<button type="button" ${!r.assigned?'disabled':''} onclick="dispatchCopyWorkerRoute('${safe(r.id)}')">Copy this worker's route</button></div></details>`).join('')}</div>`:'<p class="muted">No workers assigned for this date yet.</p>'}</div>`;
+ return `<div class="card"><h3>Daily crew workload · ${safe(assignmentDate)}</h3><p class="muted">Saved assignments per worker. Open a worker to review their own stops and copy a route without financial information. Stop order is still shared across the day, not saved separately for each worker.</p>${rows.length?`<div class="list">${rows.map(r=>`<details style="padding:8px 0"><summary style="cursor:pointer"><b>${safe(r.name)}</b> · ${r.assigned} jobs · ${r.accepted} accepted</summary><div style="padding:8px 0">${dispatchWorkerRouteJobs(r.id).map((j,i)=>`<p style="margin:4px 0">${i+1}. ${safe(nameFor(propFor(j))||'Customer')} — ${safe(propFor(j)?.address||'Address unavailable')}</p>`).join('')||'<p class="muted">No saved assignments yet.</p>'}<button type="button" ${!r.assigned?'disabled':''} onclick="dispatchCopyWorkerRoute('${safe(r.id)}')">Copy this worker's route</button> <button type="button" ${!r.assigned?'disabled':''} onclick="dispatchExportWorkerCsv('${safe(r.id)}')">Export worker CSV</button></div></details>`).join('')}</div>`:'<p class="muted">No workers assigned for this date yet.</p>'}</div>`;
 }
 function dispatchMoveStop(id,direction){
  const available=new Set(jobs.filter(j=>j.scheduled_date===assignmentDate&&!dbAssignments.some(a=>a.job_id===j.id)).map(j=>j.id));
@@ -731,7 +748,7 @@ async function dispatchCopyRoute(){
  const ordered=dispatchSelectedJobs.map(id=>available.get(id)).filter(Boolean);
  if(!ordered.length)return alert('Select stops first.');
  const lines=['Green Team HQ · Route planning preview','Date: '+assignmentDate,'Crew: '+(dispatchCrewSelection.join(' + ')||'Not selected'),'','Stops (planning order only):',...ordered.map((j,i)=>(i+1)+'. '+(nameFor(propFor(j))||'Customer')+' — '+(propFor(j)?.address||'Address unavailable')),'','Not saved as employee route order.'];
- const value=lines.join('\\n');
+ const value=lines.join('\n');
  try{if(!navigator.clipboard?.writeText)throw Error('Clipboard unavailable');await navigator.clipboard.writeText(value);alert('Route preview copied. Paste it into a message or document.')}catch(e){window.prompt('Copy this route preview:',value)}
 }
 function dispatchOpenRouteEditor(){
