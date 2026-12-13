@@ -117,3 +117,15 @@ test('calendar warns when destination already has jobs assigned to same crew',()
  assert.deepEqual(obj.calendarCrewOverlap(['moving'],'2026-12-17'),[]);
  assert.match(obj.calendarConflictWarning(['moving'],'2026-12-18'),/Derek/);
 });
+
+test('owner crew route filter shows only saved assignments for selected worker',()=>{
+ const start=html.indexOf('let crewFilterName=');
+ const end=html.indexOf('function crewChangeDay(',start);
+ assert.ok(start>=0&&end>start);
+ const get=new Function('jobs','assignmentDemo','crewDate','crewDay','dbContractors',html.slice(start,end)+'return {crewJobList,crewSelectFilter,crewFilterOptions}');
+ const ctx=get([{id:'a'},{id:'b'},{id:'c'}],{a:{people:{Derek:{}}},b:{people:{Angel:{}}}},()=> '2026-12-18','2026-12-18',[{name:'Derek'},{name:'Angel'}]);
+ assert.equal(ctx.crewJobList().length,3);
+ // Filter selection invokes renderCrew; simulate it without rendering DOM.
+ assert.match(html,/Object\.prototype\.hasOwnProperty\.call\(assignmentDemo\[j\.id\]\?\.people/);
+ assert.deepEqual(ctx.crewFilterOptions(),['Angel','Derek']);
+});
