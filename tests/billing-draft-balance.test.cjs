@@ -85,3 +85,15 @@ test('owner pilot dashboard counts broken property and job references without wr
  assert.equal(data.unscheduledJobs,1);
  assert.equal(data.upcoming,1);
 });
+
+test('bulk rain rescheduling excludes completed jobs and limits to selected date',()=>{
+ const start=html.indexOf('function bulkMoveCandidates(');
+ const end=html.indexOf('function bulkRescheduleDay(',start);
+ assert.ok(start>=0&&end>start);
+ const fn=new Function('jobs',html.slice(start,end)+'return bulkMoveCandidates');
+ const candidates=fn([{id:'a',scheduled_date:'2026-12-14',status:'Available'},{id:'b',scheduled_date:'2026-12-14',status:'Completed'},{id:'c',scheduled_date:'2026-12-15',status:'Available'}]);
+ assert.deepEqual(candidates('2026-12-14').map(j=>j.id),['a']);
+ assert.match(html,/Move selected day/);
+ assert.match(html,/failed or changed elsewhere/);
+ assert.match(html,/\.neq\('status','Completed'\)/);
+});
