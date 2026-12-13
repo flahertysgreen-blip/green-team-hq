@@ -47,12 +47,57 @@ BEGIN
    WHERE ja.contractor_id = p_contractor_id
    ORDER BY ja.id FOR UPDATE;
   SELECT count(*) INTO v_count FROM jsonb_array_elements(p_stops);
+  IF v_count = 0 OR v_count > 1000 THEN RAISE EXCEPTION 'Invalid route size'; END IF;
   IF EXISTS (
     SELECT 1 FROM jsonb_array_elements(p_stops) item
     WHERE jsonb_typeof(item) <> 'object'
        OR NOT (item ? 'id') OR NOT (item ? 'expected_order')
        OR (item->>'id') IS NULL
        OR (item->>'id') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+       OR NOT (item ? 'expected_order')
+       OR ((item->'expected_order') IS DISTINCT FROM 'null'::jsonb
+          AND (jsonb_typeof(item->'expected_order') <> 'number'
+               OR (item->>'expected_order') !~ '^[1-9][0-9]*
+  ) THEN
+    RAISE EXCEPTION 'Invalid route stop payload';
+  END IF;
+  SELECT count(DISTINCT item->>'id') INTO v_expected FROM jsonb_array_elements(p_stops) item;
+  IF v_expected <> v_count THEN RAISE EXCEPTION 'Duplicate route assignments'; END IF;
+  SELECT count(*) INTO v_actual FROM public.job_assignments ja
+    JOIN public.jobs j ON j.id = ja.job_id
+    WHERE ja.contractor_id = p_contractor_id AND j.scheduled_date = p_day;
+  IF v_actual <> v_count THEN RAISE EXCEPTION 'Route assignments changed; refresh'; END IF;
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(p_stops) item
+    LEFT JOIN public.job_assignments ja ON ja.id = (item->>'id')::uuid
+    LEFT JOIN public.jobs j ON j.id = ja.job_id
+    WHERE ja.id IS NULL OR ja.contractor_id IS DISTINCT FROM p_contractor_id
+      OR j.scheduled_date IS DISTINCT FROM p_day
+      OR coalesce(to_jsonb(ja.route_stop_order), 'null'::jsonb) IS DISTINCT FROM item->'expected_order'
+  ) THEN
+    RAISE EXCEPTION 'Route snapshot is stale; refresh';
+  END IF;
+  WITH proposed AS (
+    SELECT (item->>'id')::uuid AS id, ordinality::integer AS new_order
+    FROM jsonb_array_elements(p_stops) WITH ORDINALITY AS t(item,ordinality)
+  )
+  UPDATE public.job_assignments ja
+    SET route_stop_order = proposed.new_order
+    FROM proposed WHERE ja.id = proposed.id;
+  GET DIAGNOSTICS v_changed = ROW_COUNT;
+  IF v_changed <> v_count THEN RAISE EXCEPTION 'Incomplete route save'; END IF;
+  RETURN v_changed;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.green_team_save_worker_route(uuid,date,jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.green_team_save_worker_route(uuid,date,jsonb) TO authenticated;
+COMMIT;
+
+-- Before approval: validate with non-production database and inspect grants, policies,
+-- deadlock ordering across existing assignment writers, date moves from other days,
+-- schema exposure, and rollback plan. Existing writers may need the same lock order.
+-- Test with a non-production database before approval; this draft is NOT deployed.
+
        OR (item->'expected_order') IS DISTINCT FROM 'null'::jsonb
           AND jsonb_typeof(item->'expected_order') <> 'number'
   ) THEN
@@ -71,6 +116,44 @@ BEGIN
     WHERE ja.id IS NULL OR ja.contractor_id IS DISTINCT FROM p_contractor_id
       OR j.scheduled_date IS DISTINCT FROM p_day
       OR to_jsonb(ja.route_stop_order) IS DISTINCT FROM item->'expected_order'
+  ) THEN
+    RAISE EXCEPTION 'Route snapshot is stale; refresh';
+  END IF;
+  WITH proposed AS (
+    SELECT (item->>'id')::uuid AS id, ordinality::integer AS new_order
+    FROM jsonb_array_elements(p_stops) WITH ORDINALITY AS t(item,ordinality)
+  )
+  UPDATE public.job_assignments ja
+    SET route_stop_order = proposed.new_order
+    FROM proposed WHERE ja.id = proposed.id;
+  GET DIAGNOSTICS v_changed = ROW_COUNT;
+  IF v_changed <> v_count THEN RAISE EXCEPTION 'Incomplete route save'; END IF;
+  RETURN v_changed;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.green_team_save_worker_route(uuid,date,jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.green_team_save_worker_route(uuid,date,jsonb) TO authenticated;
+COMMIT;
+
+-- Before approval: validate with non-production database and inspect grants, policies,
+-- concurrency with assignment inserts, schema exposure, and rollback plan.
+))
+  ) THEN
+    RAISE EXCEPTION 'Invalid route stop payload';
+  END IF;
+  SELECT count(DISTINCT item->>'id') INTO v_expected FROM jsonb_array_elements(p_stops) item;
+  IF v_expected <> v_count THEN RAISE EXCEPTION 'Duplicate route assignments'; END IF;
+  SELECT count(*) INTO v_actual FROM public.job_assignments ja
+    JOIN public.jobs j ON j.id = ja.job_id
+    WHERE ja.contractor_id = p_contractor_id AND j.scheduled_date = p_day;
+  IF v_actual <> v_count THEN RAISE EXCEPTION 'Route assignments changed; refresh'; END IF;
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(p_stops) item
+    LEFT JOIN public.job_assignments ja ON ja.id = (item->>'id')::uuid
+    LEFT JOIN public.jobs j ON j.id = ja.job_id
+    WHERE ja.id IS NULL OR ja.contractor_id IS DISTINCT FROM p_contractor_id
+      OR j.scheduled_date IS DISTINCT FROM p_day
+      OR coalesce(to_jsonb(ja.route_stop_order), 'null'::jsonb) IS DISTINCT FROM item->'expected_order'
   ) THEN
     RAISE EXCEPTION 'Route snapshot is stale; refresh';
   END IF;
