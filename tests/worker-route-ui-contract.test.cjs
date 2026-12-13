@@ -161,3 +161,14 @@ test('post-save verification does not depend on capped dashboard assignment cach
  assert.match(save,/a\.route_stop_order!==target\.order/);
  assert.doesNotMatch(save,/const confirmed=dbAssignments\.filter/);
 });
+
+test('verified route save reconciles cache and warns when reload omits assignments',()=>{
+ const begin=owner.indexOf('async function dispatchSaveWorkerRoute(workerId)');
+ const end=owner.indexOf('async function dispatchCopyWorkerRoute(workerId)',begin);
+ assert.ok(begin>=0&&end>begin);
+ const save=owner.slice(begin,end);
+ assert.match(save,/const verifiedById=new Map\(confirmed\.map\(a=>\[a\.id,a\]\)\)/);
+ assert.match(save,/route_stop_order:verified\.route_stop_order/);
+ assert.match(save,/visibleCount!==confirmed\.length/);
+ assert.match(save,/Refresh the date view before further editing/);
+});
