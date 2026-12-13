@@ -164,3 +164,16 @@ test('readiness issue list excludes completed jobs and shows only upcoming missi
  assert.deepEqual(list.map(j=>j.id),['a']);
  assert.match(html,/Upcoming jobs needing attention/);
 });
+
+test('route mapping does not silently drop missing-address or excess stops',()=>{
+ const start=html.indexOf('function crewRouteMapReadiness(');
+ const end=html.indexOf('function renderCrew(',start);
+ assert.ok(start>=0&&end>start);
+ const readiness=new Function('crewOrdered','crewAddress',html.slice(start,end)+'return crewRouteMapReadiness');
+ const short=readiness(()=>[{id:1},{id:2}],j=>j.id===1?'10 Main St':'')();
+ assert.deepEqual(short,{total:2,missing:1,overLimit:false});
+ const long=readiness(()=>Array.from({length:11},(_,i)=>({id:i})),()=> '123 Main St')();
+ assert.deepEqual(long,{total:11,missing:0,overLimit:true});
+ assert.match(html,/No stops were omitted/);
+ assert.match(html,/\$\('tabLaunch'\)\.classList\.remove\('active'\)/);
+});
