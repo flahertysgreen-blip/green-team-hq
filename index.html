@@ -700,6 +700,18 @@ async function dispatchCopyWorkerRoute(workerId){
  const value=lines.join('\n');
  try{if(!navigator.clipboard?.writeText)throw Error('Clipboard unavailable');await navigator.clipboard.writeText(value);alert('Worker route copied.')}catch(e){window.prompt('Copy worker route:',value)}
 }
+function dispatchWorkerRouteAudit(workerId){
+ const worker=dbContractors.find(c=>c.id===workerId);
+ if(!worker)return '<p class="muted">Worker unavailable.</p>';
+ const route=dispatchWorkerRouteJobs(workerId);
+ const missing=route.filter(j=>!String(propFor(j)?.address||'').trim());
+ const unordered=route.filter(j=>j.route_stop_order==null);
+ const offers=route.filter(j=>dbAssignments.some(a=>a.job_id===j.id&&a.contractor_id===workerId&&String(a.status||'').toLowerCase()==='offered'));
+ const duplicateOrders=new Map();
+ for(const j of route)if(j.route_stop_order!=null){const key=String(j.route_stop_order);duplicateOrders.set(key,(duplicateOrders.get(key)||0)+1)}
+ const duplicateCount=[...duplicateOrders.values()].filter(n=>n>1).length;
+ return '<p class="muted">Route check: '+route.length+' stops · '+offers.length+' offers awaiting action · '+missing.length+' missing addresses · '+unordered.length+' without saved order'+(duplicateCount?' · '+duplicateCount+' repeated stop numbers':'')+'.</p>';
+}
 function dispatchExportWorkerCsv(workerId){
  const worker=dbContractors.find(c=>c.id===workerId);
  if(!worker)return alert('Worker not found. Refresh assignments.');
@@ -724,7 +736,7 @@ function dispatchCrewWorkload(){
    const accepted=assigned.filter(j=>dbAssignments.some(a=>a.job_id===j.id&&a.contractor_id===c.id&&String(a.status||'').toLowerCase()==='accepted'));
    return {id:c.id,name:c.name,assigned:assigned.length,accepted:accepted.length};
  }).filter(r=>r.assigned||dispatchCrewSelection.includes(r.name)).sort((a,b)=>b.assigned-a.assigned||a.name.localeCompare(b.name));
- return `<div class="card"><h3>Daily crew workload · ${safe(assignmentDate)}</h3><p class="muted">Saved assignments per worker. Open a worker to review their own stops and copy a route without financial information. Stop order is still shared across the day, not saved separately for each worker.</p>${rows.length?`<div class="list">${rows.map(r=>`<details style="padding:8px 0"><summary style="cursor:pointer"><b>${safe(r.name)}</b> · ${r.assigned} jobs · ${r.accepted} accepted</summary><div style="padding:8px 0">${dispatchWorkerRouteJobs(r.id).map((j,i)=>`<p style="margin:4px 0">${i+1}. ${safe(nameFor(propFor(j))||'Customer')} — ${safe(propFor(j)?.address||'Address unavailable')}</p>`).join('')||'<p class="muted">No saved assignments yet.</p>'}<button type="button" ${!r.assigned?'disabled':''} onclick="dispatchCopyWorkerRoute('${safe(r.id)}')">Copy this worker's route</button> <button type="button" ${!r.assigned?'disabled':''} onclick="dispatchExportWorkerCsv('${safe(r.id)}')">Export worker CSV</button></div></details>`).join('')}</div>`:'<p class="muted">No workers assigned for this date yet.</p>'}</div>`;
+ return `<div class="card"><h3>Daily crew workload · ${safe(assignmentDate)}</h3><p class="muted">Saved assignments per worker. Open a worker to review their own stops and copy a route without financial information. Stop order is still shared across the day, not saved separately for each worker.</p>${rows.length?`<div class="list">${rows.map(r=>`<details style="padding:8px 0"><summary style="cursor:pointer"><b>${safe(r.name)}</b> · ${r.assigned} jobs · ${r.accepted} accepted</summary><div style="padding:8px 0">${dispatchWorkerRouteJobs(r.id).map((j,i)=>`<p style="margin:4px 0">${i+1}. ${safe(nameFor(propFor(j))||'Customer')} — ${safe(propFor(j)?.address||'Address unavailable')}</p>`).join('')||'<p class="muted">No saved assignments yet.</p>'}${dispatchWorkerRouteAudit(r.id)}<button type="button" ${!r.assigned?'disabled':''} onclick="dispatchCopyWorkerRoute('${safe(r.id)}')">Copy this worker's route</button> <button type="button" ${!r.assigned?'disabled':''} onclick="dispatchExportWorkerCsv('${safe(r.id)}')">Export worker CSV</button></div></details>`).join('')}</div>`:'<p class="muted">No workers assigned for this date yet.</p>'}</div>`;
 }
 function dispatchMoveStop(id,direction){
  const available=new Set(jobs.filter(j=>j.scheduled_date===assignmentDate&&!dbAssignments.some(a=>a.job_id===j.id)).map(j=>j.id));
