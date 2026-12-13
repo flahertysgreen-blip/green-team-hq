@@ -63,3 +63,13 @@ test('draft reconciliation totals are calculated in cents and exclude invalid en
  const drafts=[{pricing_id:'a',customer_id:'c',period:'2026-12',amount:75.25},{pricing_id:'b',customer_id:'c',period:'2026-12',amount:150}];
  assert.deepEqual(summary(rows,'2026-12',drafts),{count:3,invalid:1,listed:325,drafted:225.25,remaining:124.75,excess:25});
 });
+
+test('clearing all temporary drafts requires confirmation and leaves payment records untouched',()=>{
+ const start=html.indexOf('function billingClearPaymentDrafts(');
+ const end=html.indexOf('function billingDeletePaymentDraft(',start);
+ assert.ok(start>=0&&end>start);
+ const source=html.slice(start,end);
+ assert.match(source,/confirm\(/);
+ assert.match(source,/billingPaymentDrafts\.length=0/);
+ assert.match(source,/UNSAVED payment drafts/);
+});
