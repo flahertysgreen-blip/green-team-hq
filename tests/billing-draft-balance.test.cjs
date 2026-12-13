@@ -73,3 +73,15 @@ test('clearing all temporary drafts requires confirmation and leaves payment rec
  assert.match(source,/billingPaymentDrafts\.length=0/);
  assert.match(source,/UNSAVED payment drafts/);
 });
+
+test('owner pilot dashboard counts broken property and job references without writing data',()=>{
+ const start=html.indexOf('function launchReadinessMetrics(');
+ const end=html.indexOf('function renderLaunchReadiness(',start);
+ assert.ok(start>=0&&end>start);
+ const metrics=new Function('customers','properties','jobs','today','dateAdd',html.slice(start,end)+'return launchReadinessMetrics()');
+ const data=metrics([{id:'c1'}],[{id:'p1',customer_id:'c1'},{id:'p2',customer_id:'missing'}],[{property_id:'p1',scheduled_date:'2026-12-15'},{property_id:'missing',scheduled_date:null}],()=> '2026-12-13',()=> '2026-12-27');
+ assert.equal(data.missingProperties,1);
+ assert.equal(data.missingJobProperties,1);
+ assert.equal(data.unscheduledJobs,1);
+ assert.equal(data.upcoming,1);
+});
