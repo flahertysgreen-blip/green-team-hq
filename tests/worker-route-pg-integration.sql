@@ -6,6 +6,9 @@ DECLARE
  before_pay numeric;
  result_count integer;
 BEGIN
+ -- Each psql invocation uses a new session; set fixture identity here.
+ PERFORM set_config('test.user_id','99999999-9999-9999-9999-999999999999',true);
+ PERFORM set_config('test.is_owner','true',true);
  SELECT agreed_pay INTO before_pay FROM public.job_assignments
  WHERE id='aaaaaaaa-0000-0000-0000-000000000001';
  SELECT public.green_team_save_worker_route('11111111-1111-1111-1111-111111111111','2026-12-14',route) INTO result_count;
