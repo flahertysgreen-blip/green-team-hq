@@ -37,10 +37,10 @@ async function loadRoute(){
  loadedRouteDate=null;$('printRoute').disabled=true;$('printedDate').textContent='';$('routeSummary').textContent='';
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return status('Choose a valid date.',true);
  status('Loading your route…');$('stops').textContent='';
- const {data:assignments,error:aError}=await db.from('job_assignments').select('job_id,status').eq('contractor_id',employee.id).in('status',['offered','assigned','accepted']);
+ const {data:assignments,error:aError}=await db.from('job_assignments').select('job_id,status').eq('contractor_id',employee.id);
  if(request!==routeRequest||employee?.id!==workerId)return;
  if(aError)return status('Could not load assignments: '+aError.message,true);
- const ids=[...new Set((assignments||[]).map(a=>a.job_id))];const actionable=new Set((assignments||[]).filter(a=>['assigned','accepted'].includes(String(a.status).toLowerCase())).map(a=>a.job_id));
+ const visibleAssignments=(assignments||[]).filter(a=>['offered','assigned','accepted'].includes(String(a.status||'').toLowerCase()));const ids=[...new Set(visibleAssignments.map(a=>a.job_id))];const actionable=new Set(visibleAssignments.filter(a=>['assigned','accepted'].includes(String(a.status).toLowerCase())).map(a=>a.job_id));
  if(!ids.length){$('stops').textContent='No assigned jobs for this date.';$('routeSummary').textContent='0 stops';return status('Route loaded.')}
  const {data:jobs,error:jError}=await db.from('jobs').select('id,property_id,service_type,description,status,scheduled_date,route_stop_order').in('id',ids).eq('scheduled_date',date).order('route_stop_order',{ascending:true,nullsFirst:false});
  if(request!==routeRequest||employee?.id!==workerId)return;
