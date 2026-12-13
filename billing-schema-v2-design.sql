@@ -131,6 +131,31 @@ create trigger billing_cycle_invoice_matches_customer_trigger
  before insert or update of invoice_id,subscription_id on public.billing_cycles
  for each row execute function public.billing_cycle_invoice_matches_customer();
 
+-- SAFETY GATE: this design has no audited SMS/payment-link sender yet.
+-- A client must not mark a cycle as sent merely by updating a status field.
+-- Remove this guard only when a trusted server-side send flow is implemented,
+-- verified against Lawn Buddy, and explicitly approved for activation.
+create or replace function public.billing_cycle_send_guard()
+returns trigger language plpgsql security invoker set search_path=public as $sql$
+begin
+ if new.status='sent' then
+   raise exception 'Sending disabled until owner-approved server-side billing gateway is live';
+ end if;
+ if new.status='approved' and not exists (
+   select 1 from public.billing_subscriptions s
+   where s.id=new.subscription_id
+     and s.active=true and s.verified_against_lawnbuddy=true
+     and s.verified_at is not null
+ ) then
+   raise exception 'Cannot approve an unverified or inactive subscription';
+ end if;
+ return new;
+end $sql$;
+drop trigger if exists billing_cycle_send_guard_trigger on public.billing_cycles;
+create trigger billing_cycle_send_guard_trigger
+ before insert or update of status,subscription_id on public.billing_cycles
+ for each row execute function public.billing_cycle_send_guard();
+
 -- New payments must be attributed to the authenticated owner and start unvoided.
 -- Client-supplied recorded_by cannot impersonate another user.
 create or replace function public.billing_payment_insert_guard()
