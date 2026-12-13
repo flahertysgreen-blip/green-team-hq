@@ -393,16 +393,24 @@ function billingDraftPayment(customerId){
  const method=prompt('Payment method: cash, check, card, online, or other','cash');if(method===null)return;
  const m=method.trim().toLowerCase();if(!['cash','check','card','online','other'].includes(m))return alert('Invalid payment method.');
  const period=prompt('Billing month YYYY-MM',billingCycleMonth);if(period===null)return;
- if(!/^\\d{4}-(0[1-9]|1[0-2])$/.test(period))return alert('Invalid billing month.');
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))return alert('Invalid billing month.');
  const date=prompt('Date received YYYY-MM-DD',today());if(date===null)return;
- if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T12:00:00Z')))return alert('Invalid received date.');
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T12:00:00Z'))||new Date(date+'T12:00:00Z').toISOString().slice(0,10)!==date)return alert('Invalid received date.');
  billingPaymentDrafts.push({customer_id:customerId,amount:n,method:m,period,date});
  renderBilling();show('Temporary payment draft added. NOT saved or marked paid. Record payment in Lawn Buddy.');
 }
+function billingCopyPaymentDrafts(){
+ if(!billingPaymentDrafts.length)return alert('There are no payment drafts to copy.');
+ const lines=['UNPOSTED PAYMENT WORKSHEET — NOT PROOF OF PAYMENT','Customer | Billing month | Amount | Method | Received date'];
+ for(const p of billingPaymentDrafts){const c=customers.find(x=>x.id===p.customer_id);lines.push([c?.name||'Unknown',p.period,billingMoney(p.amount),p.method,p.date].join(' | '))}
+ lines.push('No entries are saved in Green Team HQ. Verify each payment in Lawn Buddy.');
+ navigator.clipboard.writeText(lines.join('\n')).then(()=>alert('Unposted worksheet copied.')).catch(()=>alert('Copy failed. Try another browser.'));
+}
+
 function billingDeletePaymentDraft(i){billingPaymentDrafts.splice(i,1);renderBilling()}
 function billingPaymentDraftTable(){
  const rows=billingPaymentDrafts.map((p,i)=>{const c=customers.find(x=>x.id===p.customer_id);return '<tr><td>'+safe(c?.name||'Unknown')+'</td><td>'+safe(p.period)+'</td><td>'+billingMoney(p.amount)+'</td><td>'+safe(p.method)+'</td><td>'+safe(p.date)+'</td><td><button onclick="billingDeletePaymentDraft('+i+')">Remove</button></td></tr>'}).join('');
- return '<div class="card"><h3>Temporary payment reconciliation ('+billingPaymentDrafts.length+')</h3><p class="muted">Entries are not saved, do not affect balances, and disappear when the page is reloaded. Use Lawn Buddy for actual payment recording until HQ payment posting is implemented.</p><table><tr><th>Customer</th><th>Billing month</th><th>Amount</th><th>Method</th><th>Received</th><th></th></tr>'+(rows||'<tr><td colspan="6">No drafts entered.</td></tr>')+'</table></div>';
+ return '<div class="card"><h3>Temporary payment reconciliation ('+billingPaymentDrafts.length+')</h3><button onclick="billingCopyPaymentDrafts()">Copy unposted payment worksheet</button><p class="muted">Entries are not saved, do not affect balances, and disappear when the page is reloaded. Use Lawn Buddy for actual payment recording until HQ payment posting is implemented.</p><table><tr><th>Customer</th><th>Billing month</th><th>Amount</th><th>Method</th><th>Received</th><th></th></tr>'+(rows||'<tr><td colspan="6">No drafts entered.</td></tr>')+'</table></div>';
 }
 function renderBilling(){
  const monthly=pricing.filter(p=>p.active!==false&&p.price_period==='monthly'&&p.customer_price!=null);
