@@ -53,6 +53,7 @@ create table if not exists public.billing_payment_entries (
   id uuid primary key default gen_random_uuid(),
   customer_id uuid not null references public.customers(id) on delete restrict,
   invoice_id uuid references public.invoices(id) on delete restrict,
+  billing_cycle_id uuid references public.billing_cycles(id) on delete restrict,
   amount numeric(12,2) not null check (amount > 0),
   method text not null check (method in ('cash','check','card','online','zelle','other')),
   received_on date not null,
@@ -71,6 +72,8 @@ create index if not exists billing_payment_customer_date_idx
  on public.billing_payment_entries(customer_id,received_on desc);
 create index if not exists billing_payment_invoice_idx
  on public.billing_payment_entries(invoice_id) where voided_at is null;
+create index if not exists billing_payment_cycle_idx
+ on public.billing_payment_entries(billing_cycle_id) where voided_at is null;
 
 -- Prevent linking a customer's payment to another customer's invoice.
 create or replace function public.billing_payment_same_customer()
@@ -80,11 +83,17 @@ begin
    select 1 from public.invoices i
    where i.id=new.invoice_id and i.customer_id=new.customer_id
  ) then raise exception 'Payment customer does not match invoice customer'; end if;
+ if new.billing_cycle_id is not null and not exists (
+   select 1 from public.billing_cycles bc
+   join public.billing_subscriptions bs on bs.id=bc.subscription_id
+   where bc.id=new.billing_cycle_id and bs.customer_id=new.customer_id
+     and (new.invoice_id is null or bc.invoice_id=new.invoice_id)
+ ) then raise exception 'Payment cycle does not match customer or invoice'; end if;
  return new;
 end $$;
 drop trigger if exists billing_payment_same_customer_trigger on public.billing_payment_entries;
 create trigger billing_payment_same_customer_trigger
- before insert or update of invoice_id,customer_id on public.billing_payment_entries
+ before insert or update of invoice_id,billing_cycle_id,customer_id on public.billing_payment_entries
  for each row execute function public.billing_payment_same_customer();
 
 -- Keep subscription customer and property aligned with the actual pricing record.
@@ -136,6 +145,7 @@ begin
  if new.id is distinct from old.id
    or new.customer_id is distinct from old.customer_id
    or new.invoice_id is distinct from old.invoice_id
+   or new.billing_cycle_id is distinct from old.billing_cycle_id
    or new.amount is distinct from old.amount
    or new.method is distinct from old.method
    or new.received_on is distinct from old.received_on
@@ -169,6 +179,26 @@ select i.id as invoice_id, i.customer_id, i.amount as invoiced_amount,
 from public.invoices i
 left join public.billing_payment_entries p on p.invoice_id=i.id and p.voided_at is null
 group by i.id,i.customer_id,i.amount;
+-- Subscription cycle balance also counts cash recorded before an invoice exists.
+-- Cycle-linked payments are deliberately not applied to other months/properties.
+create or replace view public.billing_cycle_balances
+with (security_invoker=true) as
+select bc.id as billing_cycle_id,bs.customer_id,bs.pricing_id,bc.billing_month,
+       bc.amount as cycle_amount,
+       coalesce(sum(p.amount),0)::numeric(12,2) as received_amount,
+       greatest(bc.amount-coalesce(sum(p.amount),0),0)::numeric(12,2) as outstanding_amount,
+       greatest(coalesce(sum(p.amount),0)-bc.amount,0)::numeric(12,2) as excess_amount,
+       case when coalesce(sum(p.amount),0)=0 then 'unpaid'
+            when coalesce(sum(p.amount),0)<bc.amount then 'partial'
+            when coalesce(sum(p.amount),0)=bc.amount then 'paid'
+            else 'overpaid' end as payment_state
+from public.billing_cycles bc
+join public.billing_subscriptions bs on bs.id=bc.subscription_id
+left join public.billing_payment_entries p on p.billing_cycle_id=bc.id and p.voided_at is null
+group by bc.id,bs.customer_id,bs.pricing_id,bc.billing_month,bc.amount;
+revoke all on public.billing_cycle_balances from anon;
+grant select on public.billing_cycle_balances to authenticated;
+
 revoke all on public.billing_invoice_balances from anon;
 grant select on public.billing_invoice_balances to authenticated;
 
@@ -194,6 +224,8 @@ commit;
 -- REQUIRED BEFORE USE:
 -- 1. Test pricing/customer/property and cycle/invoice trigger consistency.
 -- 2. Test void/correction flows and unallocated payment handling with realistic invoices.
+-- 2a. Require cycle association for cash Mark Paid, and reconcile legacy invoice-only payments.
+-- 2b. Validate matching invoice and cycle IDs when both are supplied.
 -- 3. Define credit/refund/partial-payment reconciliation and audit trail.
 -- 4. Test RLS with owner, contractor and anonymous JWTs.
 -- 5. Validate invoice duplication and SMS approval through a server-side gateway.
