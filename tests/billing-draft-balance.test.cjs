@@ -154,3 +154,13 @@ test('launch readiness flags missing addresses and unassigned upcoming work',()=
  assert.equal(metric.upcomingMissingAddress,1);
  assert.match(html,/Review crew assignments/);
 });
+
+test('readiness issue list excludes completed jobs and shows only upcoming missing route data',()=>{
+ const start=html.indexOf('function launchReadinessIssues(');
+ const end=html.indexOf('function renderLaunchReadiness(',start);
+ assert.ok(start>=0&&end>start);
+ const issues=new Function('jobs','properties','assignmentDemo','today','dateAdd',html.slice(start,end)+'return launchReadinessIssues');
+ const list=issues([{id:'a',property_id:'p',scheduled_date:'2026-12-18',status:'Available'},{id:'b',property_id:'p',scheduled_date:'2026-12-18',status:'Completed'},{id:'c',property_id:'p',scheduled_date:'2026-12-18',status:'Available'}],[{id:'p',address:'123 Main'}],{c:{people:{Derek:{}}}},()=> '2026-12-17',()=> '2026-12-31')();
+ assert.deepEqual(list.map(j=>j.id),['a']);
+ assert.match(html,/Upcoming jobs needing attention/);
+});
