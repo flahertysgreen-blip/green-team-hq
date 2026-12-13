@@ -129,3 +129,15 @@ test('owner crew route filter shows only saved assignments for selected worker',
  assert.match(html,/Object\.prototype\.hasOwnProperty\.call\(assignmentDemo\[j\.id\]\?\.people/);
  assert.deepEqual(ctx.crewFilterOptions(),['Angel','Derek']);
 });
+
+test('crew route export omits pay and customer financial data',()=>{
+ const start=html.indexOf('function crewRouteText(');
+ const end=html.indexOf('async function crewCopyRoute(',start);
+ assert.ok(start>=0&&end>start);
+ const f=new Function('crewFilterName','crewDay','crewOrdered','propFor','nameFor','crewAddress','assignmentDemo',html.slice(start,end)+'return crewRouteText');
+ const exportRoute=f('Derek','2026-12-18',()=>[{id:'a',service_type:'Lawn maintenance'}],()=>({address:'10 Main St'}),()=> 'Customer A',()=> '10 Main St',{a:{people:{Derek:{pay:99,approved:true}}}})();
+ assert.match(exportRoute,/Customer A/);
+ assert.match(exportRoute,/Derek/);
+ assert.doesNotMatch(exportRoute,/99|approved|agreed_pay|customer_price/);
+ assert.match(html,/Copy route \(no pay details\)/);
+});
