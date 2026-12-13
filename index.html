@@ -779,15 +779,16 @@ async function dispatchSaveWorkerRoute(workerId){
   const ids=[...dayJobIds];
   for(let offset=0;offset<ids.length;offset+=200){
    const batch=ids.slice(offset,offset+200);
-   const page=await client.from('job_assignments').select('id,job_id,contractor_id,route_stop_order').eq('contractor_id',workerId).in('job_id',batch).order('id',{ascending:true});
+   const page=await client.from('job_assignments').select('id,job_id,contractor_id,status,route_stop_order').eq('contractor_id',workerId).in('job_id',batch).order('id',{ascending:true});
    if(page.error)throw page.error;
    actual.push(...(page.data||[]));
   }
   // A job may have moved to another date since this preview was built.
   if(snapshot.some(a=>!dayJobIds.has(a.job_id)))throw Error('A stop moved to another date. Refresh the route before saving.');
+  if(dispatchWorkerDraftStatus(workerId)!=='valid')throw Error('The route preview changed during verification. Refresh and review before saving.');
   if(actual.length!==snapshot.length||snapshot.some(a=>{
    const now=actual.find(x=>x.id===a.id);
-   return !now||now.job_id!==a.job_id||now.route_stop_order!==a.route_stop_order;
+   return !now||now.job_id!==a.job_id||now.contractor_id!==a.contractor_id||now.status!==a.status||now.route_stop_order!==a.route_stop_order;
   }))throw Error('Assignments or saved route numbers changed. Refresh and review before retrying.');
   const payload=snapshot.map(a=>({id:a.id,expected_order:a.route_stop_order??null}));
   const result=await client.rpc('green_team_save_worker_route',{p_contractor_id:workerId,p_day:day,p_stops:payload});
