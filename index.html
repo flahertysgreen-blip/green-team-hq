@@ -719,14 +719,20 @@ async function dispatchCopyRoute(){
  try{if(!navigator.clipboard?.writeText)throw Error('Clipboard unavailable');await navigator.clipboard.writeText(value);alert('Route preview copied. Paste it into a message or document.')}catch(e){window.prompt('Copy this route preview:',value)}
 }
 function dispatchOpenRouteEditor(){
- if(typeof crewOrderSavePending!=='undefined'&&crewOrderSavePending)return alert('A route save is already in progress.');
- if(typeof crewOrder!=='undefined'&&crewOrder.length&&!confirm('Discard the unsaved route-order preview in the Crew calendar and open this day?'))return;
- if(typeof crewMoved!=='undefined'&&Object.keys(crewMoved).length&&!confirm('There are unsaved date-move previews in the Crew calendar. Open this day without discarding those previews?'))return;
+ if(crewOrderSavePending)return alert('A route save is already in progress.');
+ if(crewOrder.length&&!confirm('Replace the existing unsaved Crew Calendar order preview?'))return;
+ if(Object.keys(crewMoved).length)return alert('There are unsaved job date changes in the Crew Calendar. Save or discard those previews before transferring a dispatch route.');
+ const dayJobs=jobs.filter(j=>j.scheduled_date===assignmentDate&&j.status!=='Completed'&&!j.finished_at);
+ const selected=dispatchSelectedJobs.filter(id=>dayJobs.some(j=>j.id===id));
+ const selectedSet=new Set(selected);
+ const remaining=dayJobs.filter(j=>!selectedSet.has(j.id)).sort((a,b)=>(a.route_stop_order??9999)-(b.route_stop_order??9999)||String(a.id).localeCompare(String(b.id)));
+ if(selected.length&&!confirm('Transfer '+selected.length+' selected stops to the shared daily route preview, followed by '+remaining.length+' other active stops? This will NOT save anything until you choose Save in Crew Calendar. All workers share this daily stop order.'))return;
  crewDay=assignmentDate;
- crewOrder=[];
+ crewOrder=[...selected,...remaining.map(j=>j.id)];
  crewFilterName='';
  tab='crew';
  render();
+ if(selected.length)show('Transferred '+selected.length+' selected stops to the unsaved shared route preview. Review ALL stops before saving. No database changes made.');
 }
 function dispatchPreview(){
  const available=new Map(jobs.filter(j=>j.scheduled_date===assignmentDate&&!dbAssignments.some(a=>a.job_id===j.id)).map(j=>[j.id,j]));
