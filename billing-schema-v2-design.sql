@@ -63,7 +63,7 @@ create table if not exists public.billing_payment_entries (
   recorded_by uuid not null default auth.uid(),
   voided_at timestamptz,
   void_reason text,
-  constraint void_reason_required check (voided_at is null or nullif(trim(void_reason),'') is not null)
+  constraint void_reason_required check ((voided_at is null and void_reason is null) or (voided_at is not null and nullif(trim(void_reason),'') is not null))
 );
 create unique index if not exists billing_payment_reference_unique
  on public.billing_payment_entries(external_reference)
@@ -130,6 +130,27 @@ drop trigger if exists billing_cycle_invoice_matches_customer_trigger on public.
 create trigger billing_cycle_invoice_matches_customer_trigger
  before insert or update of invoice_id,subscription_id on public.billing_cycles
  for each row execute function public.billing_cycle_invoice_matches_customer();
+
+-- New payments must be attributed to the authenticated owner and start unvoided.
+-- Client-supplied recorded_by cannot impersonate another user.
+create or replace function public.billing_payment_insert_guard()
+returns trigger language plpgsql security invoker set search_path=public as $sql$
+begin
+ if auth.uid() is null or not public.is_green_team_owner() then
+   raise exception 'Only an authenticated owner may record payments';
+ end if;
+ if new.recorded_by is distinct from auth.uid() then
+   raise exception 'Payment recorder must match authenticated owner';
+ end if;
+ if new.voided_at is not null or new.void_reason is not null then
+   raise exception 'New payments cannot start voided';
+ end if;
+ return new;
+end $sql$;
+drop trigger if exists billing_payment_insert_guard_trigger on public.billing_payment_entries;
+create trigger billing_payment_insert_guard_trigger
+ before insert on public.billing_payment_entries
+ for each row execute function public.billing_payment_insert_guard();
 
 -- Payment ledger is append-only. A correction is a void with a reason,
 -- followed by a new entry; amounts and invoice allocations are never overwritten.
