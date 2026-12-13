@@ -41,6 +41,8 @@ BEGIN
   WHERE jsonb_typeof(item) <> 'object'
     OR NOT (item ? 'id') OR jsonb_typeof(item->'id') <> 'string'
     OR (item->>'id') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    OR NOT (item ? 'expected_status')
+    OR jsonb_typeof(item->'expected_status') <> 'string'
     OR NOT (item ? 'expected_order')
     OR (item->'expected_order' <> 'null'::jsonb AND
        (jsonb_typeof(item->'expected_order') <> 'number'
@@ -61,6 +63,7 @@ BEGIN
   LEFT JOIN public.jobs j ON j.id = a.job_id
   WHERE a.id IS NULL OR a.contractor_id IS DISTINCT FROM p_contractor_id
     OR j.scheduled_date IS DISTINCT FROM p_day
+    OR a.status IS DISTINCT FROM item->>'expected_status'
     OR coalesce(to_jsonb(a.route_stop_order), 'null'::jsonb)
        IS DISTINCT FROM item->'expected_order'
  ) THEN
@@ -83,6 +86,6 @@ COMMIT;
 
 -- REQUIRED BEFORE DEPLOYMENT:
 -- Verify current schema/RLS/grants; run SQL parser and transactional tests on staging.
--- Test null initial order, two workers sharing jobs, stale payload, wrong worker/day,
+-- Test null initial order, two workers sharing jobs, stale status and order, wrong worker/day,
 -- unauthorized role, changed schedule, concurrent inserts/date moves, and deadlocks.
 -- Other writers may need to adopt the same locking order for complete concurrency safety.
