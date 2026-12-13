@@ -106,3 +106,14 @@ test('calendar drag and drop confirms before saving and guards completed jobs',(
  assert.match(html,/ondrop="calendarDrop\(event/);
  assert.match(html,/ondragstart="calendarDragStart\(event/);
 });
+
+test('calendar warns when destination already has jobs assigned to same crew',()=>{
+ const start=html.indexOf('function calendarCrewOverlap(');
+ const end=html.indexOf('function rescheduleJob(',start);
+ assert.ok(start>=0&&end>start);
+ const funcs=new Function('jobs','assignmentDemo',html.slice(start,end)+'return {calendarCrewOverlap,calendarConflictWarning}');
+ const obj=funcs([{id:'destination',scheduled_date:'2026-12-18',status:'Available'},{id:'moving',scheduled_date:'2026-12-17',status:'Available'}],{destination:{people:{Derek:{},Angel:{}}},moving:{people:{Derek:{}}}});
+ assert.deepEqual(obj.calendarCrewOverlap(['moving'],'2026-12-18'),['Derek']);
+ assert.deepEqual(obj.calendarCrewOverlap(['moving'],'2026-12-17'),[]);
+ assert.match(obj.calendarConflictWarning(['moving'],'2026-12-18'),/Derek/);
+});
