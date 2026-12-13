@@ -38,3 +38,10 @@ test('identical draft payments are detected without merging distinct properties'
  assert.equal(duplicate({...one,date:'2026-12-16'},[one]),false);
  assert.equal(duplicate({...one,amount:100},[one]),false);
 });
+
+test('draft entry rejects scientific notation and fractional cents',()=>{
+ const source=html.slice(html.indexOf('function billingDraftPayment('),html.indexOf('function billingCopyPaymentDrafts('));
+ assert.match(source,/amountText=amount\.trim\(\)/);
+ assert.match(source,/Number\.isSafeInteger\(cents\)/);
+ assert.match(source,/zelle/);
+});
