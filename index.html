@@ -830,10 +830,11 @@ function dispatchExportWorkerCsv(workerId){
  if(!route.length)return alert('No saved assignments for this worker on this date.');
  const cell=v=>{const raw=String(v??'');const protectedValue=/^[\s]*[=+\-@\t\r]/.test(raw)?"'"+raw:raw;return '"'+protectedValue.replace(/"/g,'""')+'"';};
  const hasDraft=dispatchWorkerDraftStatus(workerId)==='valid';
- const rows=[['Preview stop','Date','Worker','Customer','Service','Address','Offer status','Route state','Saved order source','Saved order number']];
+ if(hasDraft&&!confirm('This worker route is an UNSAVED planning preview and is not visible to employees. Export the preview anyway?'))return;
+ const rows=[['Displayed stop','Date','Worker','Customer','Service','Address','Offer status','Route state','Saved order source','Saved order number']];
  route.forEach((j,i)=>{
   const p=propFor(j),assignment=dbAssignments.find(a=>a.job_id===j.id&&a.contractor_id===workerId);
-  rows.push([i+1,assignmentDate,worker.name,nameFor(p)||'',j.service_type||'',[p?.address,p?.city,p?.state,p?.zip_code].filter(Boolean).join(', '),assignment?.status||'',hasDraft?'UNSAVED PREVIEW':'Saved assignments',assignment?.route_stop_order!=null?'Worker':j.route_stop_order!=null?'Shared':'Not saved',assignment?.route_stop_order??j.route_stop_order??'']);
+  rows.push([i+1,assignmentDate,worker.name,nameFor(p)||'',j.service_type||'',[p?.address,p?.city,p?.state,p?.zip_code].filter(Boolean).join(', '),assignment?.status||'',hasDraft?'UNSAVED PREVIEW':assignment?.route_stop_order!=null?'Saved individual order':j.route_stop_order!=null?'Shared saved order':'NO SAVED ORDER',assignment?.route_stop_order!=null?'Worker':j.route_stop_order!=null?'Shared':'Not saved',assignment?.route_stop_order??j.route_stop_order??'']);
  });
  const csv='\uFEFF'+rows.map(row=>row.map(cell).join(',')).join('\r\n');
  const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
