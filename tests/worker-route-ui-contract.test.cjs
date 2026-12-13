@@ -27,7 +27,8 @@ test('owner requires a valid preview and owner access before RPC',()=>{
 });
 test('owner confirms saved route against reloaded assignment order',()=>{
  assert.match(owner,/const reloaded=await reload\(\)/);
- assert.match(owner,/expected\.get\(a\.id\)!==a\.route_stop_order/);
+ assert.match(owner,/a\.route_stop_order!==target\.order/);
+ assert.match(owner,/\.in\('id',assignmentIds\)/);
 });
 test('employee route respects worker order with shared fallback',()=>{
  assert.match(employee,/job_assignments\x27\)\.select\(\x27job_id,status,route_stop_order\x27\)/);
@@ -148,4 +149,15 @@ test('route save rejects reordered draft during asynchronous verification',()=>{
  assert.match(save,/const latestRouteIds=dispatchWorkerRouteJobs\(workerId\)\.map\(j=>j\.id\)/);
  assert.match(save,/route\.some\(\(j,i\)=>j\.id!==latestRouteIds\[i\]\)/);
  assert.ok(save.indexOf('const latestRouteIds=')<save.indexOf("client.rpc('green_team_save_worker_route'"));
+});
+
+test('post-save verification does not depend on capped dashboard assignment cache',()=>{
+ const begin=owner.indexOf('async function dispatchSaveWorkerRoute(workerId)');
+ const end=owner.indexOf('async function dispatchCopyWorkerRoute(workerId)',begin);
+ const save=owner.slice(begin,end);
+ assert.match(save,/for\(let offset=0;offset<snapshot\.length;offset\+=200\)/);
+ assert.match(save,/\.in\('id',assignmentIds\)/);
+ assert.match(save,/a\.contractor_id!==workerId/);
+ assert.match(save,/a\.route_stop_order!==target\.order/);
+ assert.doesNotMatch(save,/const confirmed=dbAssignments\.filter/);
 });
