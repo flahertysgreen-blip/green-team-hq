@@ -98,3 +98,15 @@ test('unsaved route drafts reject assignment and order changes',()=>{
  assignments[0].id='replacement-assignment';
  assert.equal(run(),'stale');
 });
+
+test('route save checks all day jobs without truncating worker history',()=>{
+ const begin=owner.indexOf('async function dispatchSaveWorkerRoute(workerId)');
+ const end=owner.indexOf('\nasync function dispatchCopyWorkerRoute(workerId)',begin);
+ assert.ok(begin>=0&&end>begin);
+ const save=owner.slice(begin,end);
+ assert.match(save,/\.range\(offset,offset\+499\)/);
+ assert.match(save,/\.order\('id',\{ascending:true\}\)/);
+ assert.match(save,/\.in\('job_id',batch\)/);
+ assert.match(save,/offset\+=200/);
+ assert.doesNotMatch(save,/\.eq\('contractor_id',workerId\);/);
+});
