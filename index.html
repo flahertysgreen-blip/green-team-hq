@@ -40,6 +40,19 @@ function pickDay(d){chosen=d;render()}
 // Owner calendar assignment labels are loaded from Supabase.
 function jobCrewLabel(id){const names=Object.keys(assignmentDemo[id]?.people||{});return names.length?names.map(safe).join(' + '):'Unassigned'}
 function jobCrewBadge(id){const names=Object.keys(assignmentDemo[id]?.people||{});return `<div class="muted" style="font-size:12px;margin-top:5px"><b>${names.length?'Crew: ':'Crew: Unassigned'}</b>${names.length?' '+names.map(safe).join(' + '):''}</div>`}
+function calendarCrewOverlap(movingIds,destination){
+ const moving=new Set(movingIds);
+ const names=new Set();
+ for(const id of moving)for(const name of Object.keys(assignmentDemo[id]?.people||{}))names.add(name);
+ const existing=jobs.filter(j=>j.scheduled_date===destination&&!moving.has(j.id)&&j.status!=='Completed');
+ const overlaps=new Set();
+ for(const j of existing)for(const name of Object.keys(assignmentDemo[j.id]?.people||{}))if(names.has(name))overlaps.add(name);
+ return [...overlaps].sort();
+}
+function calendarConflictWarning(ids,destination){
+ const overlaps=calendarCrewOverlap(ids,destination);
+ return overlaps.length?'Crew already assigned to other jobs that day: '+overlaps.join(', ')+'. Review workload before confirming.':'No same-day crew overlap detected in currently loaded assignments. This does NOT verify time availability.';
+}
 function rescheduleJob(id){
  const j=jobs.find(x=>x.id===id);
  if(!j)return show('Job not found. Refresh the calendar.',true);
@@ -55,7 +68,7 @@ async function submitReschedule(e,id){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(newDate))return alert('Choose a valid date.');
  if(newDate===j.scheduled_date)return alert('Choose a different date.');
  const count=jobs.filter(x=>x.id!==id&&x.scheduled_date===newDate).length;
- if(!confirm('Move '+nameFor(propFor(j))+' from '+j.scheduled_date+' to '+newDate+'? Reason: '+reason+'. There are '+count+' other jobs that day. Crew availability has NOT been verified. This changes staging only.'))return;
+ if(!confirm('Move '+nameFor(propFor(j))+' from '+j.scheduled_date+' to '+newDate+'? Reason: '+reason+'. There are '+count+' other jobs that day. '+calendarConflictWarning([id],newDate)+' This changes staging only.'))return;
  const {data:updated,error}=await client.from('jobs').update({scheduled_date:newDate}).eq('id',id).eq('scheduled_date',j.scheduled_date).select('id').maybeSingle();
  if(error)return show('Move failed: '+error.message,true);
  if(!updated)return show('Job changed elsewhere or could not be updated. Refresh before retrying.',true);
@@ -78,7 +91,7 @@ async function submitBulkReschedule(e){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(newDate)||newDate===source)return alert('Choose a different valid date.');
  if(!eligible.length||eligible.length!==ids.length)return alert('Select at least one eligible job; refresh if the route changed.');
  const otherCount=jobs.filter(j=>j.scheduled_date===newDate).length;
- if(!confirm('Move '+eligible.length+' visits from '+source+' to '+newDate+'? Reason: '+reason+'. Destination already has '+otherCount+' jobs. Crew conflicts are NOT checked. Each change saves individually.'))return;
+ if(!confirm('Move '+eligible.length+' visits from '+source+' to '+newDate+'? Reason: '+reason+'. Destination already has '+otherCount+' jobs. '+calendarConflictWarning(ids,newDate)+' Each change saves individually.'))return;
  const button=e.target.querySelector('button[type="submit"]');button.disabled=true;
  let moved=0,failed=0;
  for(const j of eligible){
@@ -110,7 +123,7 @@ async function calendarDrop(event,newDate){
  if(!j||j.status==='Completed'||j.scheduled_date===newDate)return;
  if(!/^\d{4}-\d{2}-\d{2}$/.test(newDate))return;
  const count=jobs.filter(x=>x.id!==id&&x.scheduled_date===newDate).length;
- if(!confirm('Move '+nameFor(propFor(j))+' from '+j.scheduled_date+' to '+newDate+'? Destination has '+count+' other jobs. Crew availability is NOT checked. Only this visit moves; no customer notification is sent.'))return;
+ if(!confirm('Move '+nameFor(propFor(j))+' from '+j.scheduled_date+' to '+newDate+'? Destination has '+count+' other jobs. '+calendarConflictWarning([id],newDate)+' Only this visit moves; no customer notification is sent.'))return;
  const {data:updated,error}=await client.from('jobs').update({scheduled_date:newDate}).eq('id',id).eq('scheduled_date',j.scheduled_date).neq('status','Completed').select('id').maybeSingle();
  if(error)return show('Move failed: '+error.message,true);
  if(!updated)return show('Job changed elsewhere. Refresh and try again.',true);
