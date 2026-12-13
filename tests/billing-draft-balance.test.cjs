@@ -191,14 +191,15 @@ test('large crew routes are split into ordered map groups with no lost stops',()
  assert.match(html,/crewOpenMapBatch\(/);
 });
 
-test('route workload estimate counts selected stops and excludes driving time',()=>{
+test('route workload estimate includes explicit manual driving assumptions',()=>{
  const start=html.indexOf('let crewMinutesPerStop=');
  const end=html.indexOf('function crewRouteBatches(',start);
  assert.ok(start>=0&&end>start);
- const calculate=new Function('crewOrdered','renderCrew','alert',html.slice(start,end)+'return {crewWorkloadSummary,crewSetMinutesPerStop}');
+ const calculate=new Function('crewOrdered','renderCrew','alert',html.slice(start,end)+'return {crewWorkloadSummary,crewSetMinutesPerStop,crewSetMinutesBetweenStops}');
  const x=calculate(()=>Array.from({length:12},(_,i)=>({id:i})),()=>{},()=>{});
- assert.deepEqual(x.crewWorkloadSummary(),{stops:12,minutes:420,hours:7,remaining:0});
+ assert.deepEqual(x.crewWorkloadSummary(),{stops:12,onsiteMinutes:420,drivingMinutes:165,minutes:585,hours:9,remaining:45});
  x.crewSetMinutesPerStop('40');
- assert.deepEqual(x.crewWorkloadSummary(),{stops:12,minutes:480,hours:8,remaining:0});
- assert.match(html,/driving time not included/);
+ x.crewSetMinutesBetweenStops('10');
+ assert.deepEqual(x.crewWorkloadSummary(),{stops:12,onsiteMinutes:480,drivingMinutes:110,minutes:590,hours:9,remaining:50});
+ assert.match(html,/manual assumption, not Google Maps traffic data/);
 });
