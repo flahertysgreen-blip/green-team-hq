@@ -130,3 +130,12 @@ test('atomic route request includes current assignment status',()=>{
  assert.match(save,/expected_status:a\.status/);
  assert.match(save,/now\.status!==a\.status/);
 });
+
+test('route save aborts when selected day or owner session changes during network checks',()=>{
+ const begin=owner.indexOf('async function dispatchSaveWorkerRoute(workerId)');
+ const end=owner.indexOf('async function dispatchCopyWorkerRoute(workerId)',begin);
+ assert.ok(begin>=0&&end>begin);
+ const save=owner.slice(begin,end);
+ assert.match(save,/assignmentDate!==day\|\|session\?\.user\?\.id!==owner\.data\.user_id/);
+ assert.ok(save.indexOf('assignmentDate!==day')<save.indexOf("client.rpc('green_team_save_worker_route'"));
+});
