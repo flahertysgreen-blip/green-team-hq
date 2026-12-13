@@ -39,9 +39,18 @@ test('identical draft payments are detected without merging distinct properties'
  assert.equal(duplicate({...one,amount:100},[one]),false);
 });
 
-test('draft entry rejects scientific notation and fractional cents',()=>{
+test('draft amount validation uses the real application function',()=>{
+ const start=html.indexOf('function billingValidateDraftAmount(');
+ const end=html.indexOf('function billingDraftPayment(',start);
+ assert.ok(start>=0&&end>start);
+ const validate=new Function(html.slice(start,end)+'return billingValidateDraftAmount;')();
+ for(const invalid of ['-1','0','1e3','1.001','NaN','Infinity','1,000','', '  ']){
+  assert.equal(validate(invalid),null,'rejected '+invalid);
+ }
+ assert.equal(validate('200.25'),200.25);
+ assert.equal(validate(' 10.5 '),10.5);
+});
+test('draft payment offers Zelle',()=>{
  const source=html.slice(html.indexOf('function billingDraftPayment('),html.indexOf('function billingCopyPaymentDrafts('));
- assert.match(source,/amountText=amount\.trim\(\)/);
- assert.match(source,/Number\.isSafeInteger\(cents\)/);
  assert.match(source,/zelle/);
 });
