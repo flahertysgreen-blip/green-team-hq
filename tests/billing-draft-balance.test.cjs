@@ -97,3 +97,12 @@ test('bulk rain rescheduling excludes completed jobs and limits to selected date
  assert.match(html,/failed or changed elsewhere/);
  assert.match(html,/\.neq\('status','Completed'\)/);
 });
+
+test('calendar drag and drop confirms before saving and guards completed jobs',()=>{
+ assert.match(html,/function calendarDragStart\(event,id\)/);
+ assert.match(html,/function calendarDrop\(event,newDate\)/);
+ assert.match(html,/j\.status==='Completed'/);
+ assert.match(html,/ondragover="calendarDragOver\(event\)"/);
+ assert.match(html,/ondrop="calendarDrop\(event/);
+ assert.match(html,/on_dragstart="calendarDragStart\(event/);
+});
