@@ -394,6 +394,9 @@ function billingReceiptDraft(customerId){
 }
 
 let billingPaymentDrafts=[];
+function billingDuplicateDraft(draft,existing){
+ return existing.some(p=>p.customer_id===draft.customer_id&&p.pricing_id===draft.pricing_id&&p.period===draft.period&&p.date===draft.date&&p.method===draft.method&&Math.round(Number(p.amount)*100)===Math.round(Number(draft.amount)*100));
+}
 function billingDraftPayment(customerId,pricingId){
  const c=customers.find(x=>x.id===customerId);if(!c)return;
  const selectedPricing=pricing.find(p=>p.id===pricingId&&p.customer_id===customerId&&p.active!==false&&p.price_period==='monthly');if(!selectedPricing)return alert('Choose a valid monthly subscription.');
@@ -405,7 +408,12 @@ function billingDraftPayment(customerId,pricingId){
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))return alert('Invalid billing month.');
  const date=prompt('Date received YYYY-MM-DD',today());if(date===null)return;
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T12:00:00Z'))||new Date(date+'T12:00:00Z').toISOString().slice(0,10)!==date)return alert('Invalid received date.');
- billingPaymentDrafts.push({customer_id:customerId,pricing_id:pricingId,amount:n,method:m,period,date});
+ const draft={customer_id:customerId,pricing_id:pricingId,amount:n,method:m,period,date};
+ if(billingDuplicateDraft(draft,billingPaymentDrafts)){
+  alert('Possible duplicate: an identical unposted payment draft already exists for this subscription, date, method, and amount. No new draft was added. Verify in Lawn Buddy.');
+  return;
+ }
+ billingPaymentDrafts.push(draft);
  renderBilling();show('Temporary payment draft added. NOT saved or marked paid. Record payment in Lawn Buddy.');
 }
 function billingCopyPaymentDrafts(){
