@@ -692,6 +692,7 @@ function dispatchChooseArea(ids){
  renderAssignments();
 }
 let dispatchWorkerDrafts={};
+let dispatchWorkerDraftSnapshots={};
 function dispatchWorkerDraftKey(workerId){return assignmentDate+'|'+workerId}
 function dispatchWorkerSavedJobs(workerId){
  const assignedRows=dbAssignments.filter(a=>a.contractor_id===workerId);
@@ -708,7 +709,17 @@ function dispatchWorkerDraftStatus(workerId){
  const draft=dispatchWorkerDrafts[dispatchWorkerDraftKey(workerId)];
  if(!draft)return 'none';
  const actual=dispatchWorkerSavedJobs(workerId).map(j=>j.id);
- return draft.length===actual.length&&draft.every(id=>actual.includes(id))&&new Set(draft).size===draft.length?'valid':'stale';
+ const snapshot=dispatchWorkerDraftSnapshots[dispatchWorkerDraftKey(workerId)];
+ if(!snapshot||snapshot.length!==draft.length)return 'stale';
+ const current=new Map(dbAssignments.filter(a=>a.contractor_id===workerId).map(a=>[a.job_id,a]));
+ return draft.length===actual.length&&draft.every(id=>actual.includes(id))&&new Set(draft).size===draft.length&&
+  snapshot.every(saved=>{
+   const assignment=current.get(saved.job_id);
+   const job=jobs.find(j=>j.id===saved.job_id);
+   return assignment?.id===saved.assignment_id&&assignment.status===saved.status&&
+    (assignment.route_stop_order??null)===saved.route_stop_order&&
+    (job?.route_stop_order??null)===saved.shared_order&&job?.scheduled_date===saved.scheduled_date;
+  })?'valid':'stale';
 }
 function dispatchWorkerRouteJobs(workerId){
  const route=dispatchWorkerSavedJobs(workerId);
@@ -724,10 +735,18 @@ function dispatchMoveWorkerStop(workerId,jobId,direction){
  if(i<0||next<0||next>=ids.length)return;
  [ids[i],ids[next]]=[ids[next],ids[i]];
  dispatchWorkerDrafts[dispatchWorkerDraftKey(workerId)]=ids;
+ if(!dispatchWorkerDraftSnapshots[dispatchWorkerDraftKey(workerId)]){
+  dispatchWorkerDraftSnapshots[dispatchWorkerDraftKey(workerId)]=ids.map(id=>{
+   const a=dbAssignments.find(row=>row.job_id===id&&row.contractor_id===workerId);
+   const j=jobs.find(row=>row.id===id);
+   return {job_id:id,assignment_id:a?.id,status:a?.status,route_stop_order:a?.route_stop_order??null,shared_order:j?.route_stop_order??null,scheduled_date:j?.scheduled_date};
+  });
+ }
  renderAssignments();
 }
 function dispatchDiscardWorkerDraft(workerId){
  delete dispatchWorkerDrafts[dispatchWorkerDraftKey(workerId)];
+ delete dispatchWorkerDraftSnapshots[dispatchWorkerDraftKey(workerId)];
  renderAssignments();
 }
 async function dispatchSaveWorkerRoute(workerId){
@@ -770,6 +789,7 @@ async function dispatchSaveWorkerRoute(workerId){
     throw Error('Database save returned success, but the refreshed stop order did not match. Verify before retrying.');
   }
   delete dispatchWorkerDrafts[day+'|'+workerId];
+  delete dispatchWorkerDraftSnapshots[day+'|'+workerId];
   show('Saved and verified '+result.data+' individual stops for '+worker.name+' on '+day+'.');
  }catch(e){
   show('Worker route save not confirmed: '+(e?.message||String(e))+'. Review the latest route before retrying.',true);
