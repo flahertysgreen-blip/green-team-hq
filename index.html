@@ -782,6 +782,7 @@ async function dispatchCopyWorkerRoute(workerId){
  const route=dispatchWorkerRouteJobs(workerId);
  if(!route.length)return alert('No saved assignments for this worker on this day.');
  const preview=dispatchWorkerDraftStatus(workerId)==='valid';
+ if(preview&&!confirm('This route is an UNSAVED planning preview and is not visible to the employee. Copy it anyway?'))return;
  const lines=["Flaherty's Green Team · Worker route",'Date: '+assignmentDate,'Worker: '+worker.name,'Route: '+(preview?'UNSAVED planning preview':'Saved assignments; order may use shared fallback'),'','Stops:',...route.flatMap((j,i)=>[(i+1)+'. '+(nameFor(propFor(j))||'Customer')+' — '+(j.service_type||'Service'),'   '+([propFor(j)?.address,propFor(j)?.city,propFor(j)?.state].filter(Boolean).join(', ')||'Address unavailable')]),'',
  preview?'IMPORTANT: This preview is NOT saved or visible to employees.':'Route based on current saved assignments and available stop order.',
  'No pay or customer pricing included.'];
