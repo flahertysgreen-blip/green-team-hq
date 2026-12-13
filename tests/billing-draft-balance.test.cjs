@@ -27,3 +27,14 @@ test('negative and malformed drafts cannot reduce the balance',()=>{
 test('payment for another month cannot affect this month',()=>{
  assert.equal(balance(p,'2026-12',[draft(200,'subscription-A','customer-1','2027-01')]).due,200);
 });
+
+test('identical draft payments are detected without merging distinct properties',()=>{
+ const source=html.slice(html.indexOf('function billingDuplicateDraft('),html.indexOf('function billingDraftPayment('));
+ assert.ok(source.includes('function billingDuplicateDraft('));
+ const duplicate=new Function(source+'return billingDuplicateDraft;')();
+ const one={customer_id:'c',pricing_id:'p1',period:'2026-12',date:'2026-12-15',method:'cash',amount:200};
+ assert.equal(duplicate({...one},[one]),true);
+ assert.equal(duplicate({...one,pricing_id:'p2'},[one]),false);
+ assert.equal(duplicate({...one,date:'2026-12-16'},[one]),false);
+ assert.equal(duplicate({...one,amount:100},[one]),false);
+});
