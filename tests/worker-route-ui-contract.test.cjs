@@ -207,3 +207,14 @@ test('uncertain RPC outcome disables route edits until assignments refresh',()=>
  assert.match(save,/Do not retry blindly/);
  assert.ok(save.indexOf('rpcAttempted=true')<save.indexOf("client.rpc('green_team_save_worker_route'"));
 });
+
+test('owner loads every assignment page and retains missing-column fallback',()=>{
+ const begin=owner.indexOf('async function loadRealAssignments()');
+ const end=owner.indexOf('async function ',begin+10);
+ const load=owner.slice(begin,end);
+ assert.match(load,/for\(let offset=0;;offset\+=500\)/);
+ assert.match(load,/\.order\('id',\{ascending:true\}\)\.range\(offset,offset\+499\)/);
+ assert.match(load,/if\(\(page\.data\|\|\[\]\)\.length<500\)break/);
+ assert.match(load,/readAssignmentPages\('id,job_id,contractor_id,status,accepted_at'\)/);
+ assert.match(load,/if\(a\.error\)/);
+});
