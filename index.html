@@ -13,7 +13,7 @@ const show=(m,bad=false)=>{$('message').innerHTML=m?`<div class="${bad?'error':'
 const dbError=e=>{console.error(e);show(e?.message||'Database request failed',true)};
 function displayAuth(){const logged=!!session;$('login').classList.toggle('hidden',logged);$('workspace').classList.toggle('hidden',!logged);$('logout').classList.toggle('hidden',!logged);$('who').textContent=logged?'Owner: '+session.user.email:''}
 async function login(e){e.preventDefault();if(!client)return show('Supabase library could not load. Check internet access.',true);show('Signing in…');const {data,error}=await client.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});$('password').value='';if(error)return dbError(error);session=data.session;await enter()}
-async function logout(){billingPaymentDrafts=[];billingConfirmed={};await client.auth.signOut();session=null;customers=[];properties=[];jobs=[];recurring=[];payRules=[];displayAuth();show('Signed out')}
+async function logout(){billingPaymentDrafts=[];billingConfirmed={};billingReceiptDraftText='';await client.auth.signOut();session=null;customers=[];properties=[];jobs=[];recurring=[];payRules=[];displayAuth();show('Signed out')}
 async function enter(){displayAuth();if(!session)return;const {data,error}=await client.from('owner_accounts').select('user_id').eq('user_id',session.user.id).maybeSingle();if(error||!data){await client.auth.signOut();session=null;displayAuth();return show(error?'Owner access could not be verified: '+error.message:'This account is not authorized as the owner.',true)}show('Owner access verified. Loading records…');await reload()}
 async function reload(){const queries=await Promise.all([client.from('customers').select('id,name,phone,email,notes').order('name'),client.from('properties').select('id,customer_id,property_name,address,city,state,zip_code').order('address'),client.from('jobs').select('id,property_id,service_type,description,status,scheduled_date,window_start,window_end,started_at,finished_at').order('scheduled_date',{ascending:true,nullsFirst:false}).limit(1000),client.from('recurring_services').select('id,property_id,service_type,frequency,next_service_date,active').order('next_service_date',{ascending:true,nullsFirst:false})]);const err=queries.find(q=>q.error);if(err)return dbError(err.error);[customers,properties,jobs,recurring]=queries.map(q=>q.data||[]);await loadRealAssignments();await loadPayRules();await loadPricing();await loadBilling();show('Connected to Supabase. '+jobs.length+' jobs loaded.');render()}
 function nameFor(p){return customers.find(c=>c.id===p?.customer_id)?.name||'Unknown customer'}
@@ -368,23 +368,31 @@ function billingCopyChecklist(){
 }
 function billingMoney(n){return new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(Number(n)||0)}
 function billingFilterDay(v){billingDayFilter=v;renderBilling()}
-function billingFilterName(v){billingNameFilter=v;renderBilling()}
-function billingReceiptDraft(customerId){
- const c=customers.find(x=>x.id===customerId);
- if(!c)return;
- const amount=prompt('Cash received from '+c.name+' ($):');
- if(amount===null)return;
- const n=Number(amount);
- if(!Number.isFinite(n)||n<=0)return alert('Enter an amount greater than zero.');
- const date=prompt('Date received (YYYY-MM-DD):',today());
- if(date===null)return;
- if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T12:00:00Z')))return alert('Enter a valid YYYY-MM-DD date.');
- const period=prompt('Billing period (YYYY-MM):',date.slice(0,7));
- if(period===null)return;
- if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))return alert('Enter a billing period like 2026-12.');
- const note=['CASH PAYMENT DRAFT — NOT SAVED OR POSTED','Customer: '+c.name,'Amount: '+billingMoney(n),'Received: '+date,'Billing period: '+period,'Method: Cash','','Record this payment in Lawn Buddy until HQ payment posting is enabled.'].join('\n');
- modal('Cash receipt draft', '<div class="card"><p><b>Not saved to Supabase.</b> This is a draft for reconciling with Lawn Buddy, not a paid status.</p><pre style="white-space:pre-wrap">'+safe(note)+'</pre><button class="primary" onclick="navigator.clipboard.writeText('+JSON.stringify(note)+').then(()=>alert(\'Draft copied\')).catch(()=>alert(\'Could not copy draft\'))">Copy receipt draft</button></div>');
+function billingFilterName(v){
+ const input=document.activeElement;
+ const pos=input&&typeof input.selectionStart==='number'?input.selectionStart:v.length;
+ billingNameFilter=v;renderBilling();
+ const next=document.getElementById('billingCustomerSearch');
+ if(next){next.focus();next.setSelectionRange(Math.min(pos,v.length),Math.min(pos,v.length))}
 }
+let billingReceiptDraftText='';
+function billingCopyReceiptDraft(){
+ if(!billingReceiptDraftText)return alert('No receipt draft to copy.');
+ navigator.clipboard.writeText(billingReceiptDraftText).then(()=>alert('Draft copied — NOT posted.')).catch(()=>alert('Copy unavailable.'));
+}
+function billingReceiptDraft(customerId){
+ const c=customers.find(x=>x.id===customerId);if(!c)return;
+ const amount=prompt('Cash received from '+c.name+' ($):');if(amount===null)return;
+ const n=Number(amount);
+ if(!Number.isFinite(n)||n<=0||Math.round(n*100)/100!==n)return alert('Enter a valid positive amount with at most two decimals.');
+ const date=prompt('Date received (YYYY-MM-DD):',today());if(date===null)return;
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T12:00:00Z'))||new Date(date+'T12:00:00Z').toISOString().slice(0,10)!==date)return alert('Enter a valid YYYY-MM-DD date.');
+ const period=prompt('Billing period (YYYY-MM):',date.slice(0,7));if(period===null)return;
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))return alert('Enter a billing period like 2026-12.');
+ billingReceiptDraftText=['CASH PAYMENT DRAFT — NOT SAVED OR POSTED','Customer: '+c.name,'Amount: '+billingMoney(n),'Received: '+date,'Billing period: '+period,'Method: Cash','','Record this payment in Lawn Buddy until HQ payment posting is enabled.'].join('\n');
+ modal('Cash receipt draft','<div class="card"><p><b>Not saved to Supabase.</b> This is a draft for reconciling with Lawn Buddy, not a paid status.</p><pre style="white-space:pre-wrap">'+safe(billingReceiptDraftText)+'</pre><button class="primary" onclick="billingCopyReceiptDraft()">Copy receipt draft</button></div>');
+}
+
 let billingPaymentDrafts=[];
 function billingDraftPayment(customerId){
  const c=customers.find(x=>x.id===customerId);if(!c)return;
@@ -423,7 +431,7 @@ function renderBilling(){
  $('content').innerHTML='<div class="row"><h2>🧾 Billing reconciliation · STAGING</h2><button onclick="reload()">↻ Refresh</button></div>'+
  '<div class="card"><b>Review only — no bills, texts, or charges.</b><p>Subscription billing days (1st/15th) and payment preferences are not yet imported. The amounts below are saved pricing records, not verified amounts due. Continue collecting and recording payments in Lawn Buddy.</p><p><b>Safety checks before activation:</b> confirm every subscription amount and billing date, exclude canceled accounts, match already-paid periods, test owner permissions and duplicate prevention, and verify payment links with Global Payments.</p></div>'+
  '<div class="card"><h3>1st / 15th reconciliation worksheet</h3><p class="muted">Choose a cycle for your own review. HQ does not know which customers belong on each day yet. Check each selection against Lawn Buddy before copying a worksheet. These checks are temporary and reset on refresh.</p><div class="tools"><label>Billing month <input type="month" style="max-width:175px" value="'+safe(billingCycleMonth)+'" onchange="billingSetCycleMonth(this.value)"></label><label>Billing day <select style="max-width:110px" onchange="billingSetCycleDay(this.value)"><option value="1" '+(billingCycleDay==='1'?'selected':'')+'>1st</option><option value="15" '+(billingCycleDay==='15'?'selected':'')+'>15th</option></select></label><button onclick="billingCopyChecklist()">Copy checked list</button><button onclick="billingClearChecks()">Clear checks</button></div><p class="muted">Checked records: '+Object.values(billingConfirmed).filter(Boolean).length+' · No invoice approval, texts, or payment processing enabled.</p></div>'+
- '<div class="card"><div class="row"><h3>Monthly pricing records ('+visible.length+')</h3><b>'+billingMoney(sum)+' listed monthly</b></div><div class="tools"><input aria-label="Filter billing customers" placeholder="Search customer or property" value="'+safe(billingNameFilter)+'" oninput="billingFilterName(this.value)"></div><p class="muted">Total is a pricing inventory only; not expected collections or invoices due. Billing-day filtering will be enabled after dates are verified.</p><table><tr><th>Customer</th><th>Property</th><th>Monthly price</th><th>Billing day</th><th>Review</th><th>Manual reconciliation</th></tr>'+ (rows||'<tr><td colspan="6">No matching monthly prices.</td></tr>')+'</table></div>'+
+ '<div class="card"><div class="row"><h3>Monthly pricing records ('+visible.length+')</h3><b>'+billingMoney(sum)+' listed monthly</b></div><div class="tools"><input id="billingCustomerSearch" aria-label="Filter billing customers" placeholder="Search customer or property" value="'+safe(billingNameFilter)+'" oninput="billingFilterName(this.value)"></div><p class="muted">Total is a pricing inventory only; not expected collections or invoices due. Billing-day filtering will be enabled after dates are verified.</p><table><tr><th>Customer</th><th>Property</th><th>Monthly price</th><th>Billing day</th><th>Review</th><th>Manual reconciliation</th></tr>'+ (rows||'<tr><td colspan="6">No matching monthly prices.</td></tr>')+'</table></div>'+
  billingPaymentDraftTable()+
  '<div class="card"><h3>Completed per-visit jobs without linked invoices ('+visit.length+')</h3><p class="muted">Potential invoices only; check Lawn Buddy for payments and unlinked invoices first.</p><table><tr><th>Customer / job</th><th>Completion</th><th>Price</th></tr>'+(visitRows||'<tr><td colspan="3">No candidates.</td></tr>')+'</table></div>'+
  '<div class="card"><h3>Existing HQ invoices ('+billingInvoices.length+')</h3>'+(billingLoaded?'':'<p class="error">Invoice data unavailable.</p>')+'<table><tr><th>Customer</th><th>Amount</th><th>Due</th><th>Status</th></tr>'+(invoiceRows||'<tr><td colspan="4">No invoices recorded.</td></tr>')+'</table></div>';
