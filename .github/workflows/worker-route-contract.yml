@@ -6,6 +6,7 @@ on:
       - 'docs/worker-route-sql-review.sql'
       - 'tests/worker-route-sql-contract.test.cjs'
       - 'tests/worker-route-ui-contract.test.cjs'
+      - 'tests/worker-route-pg-*.sql'
       - 'index.html'
       - 'employee.html'
       - '.github/workflows/worker-route-contract.yml'
@@ -13,6 +14,7 @@ on:
     paths:
       - 'docs/worker-route-sql-review.sql'
       - 'tests/worker-route-sql-contract.test.cjs'
+      - 'tests/worker-route-pg-*.sql'
       - '.github/workflows/worker-route-contract.yml'
 permissions:
   contents: read
@@ -26,3 +28,33 @@ jobs:
           node-version: '22'
       - name: Validate worker route SQL contract
         run: node --test tests/worker-route-sql-contract.test.cjs tests/worker-route-ui-contract.test.cjs
+
+  postgres-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: worker_route_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d worker_route_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: worker_route_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create disposable test schema
+        run: psql -v ON_ERROR_STOP=1 -f tests/worker-route-pg-fixture.sql
+      - name: Apply proposed SQL to disposable database only
+        run: psql -v ON_ERROR_STOP=1 -f docs/worker-route-sql-review.sql
+      - name: Execute transaction integration assertions
+        run: psql -v ON_ERROR_STOP=1 -f tests/worker-route-pg-integration.sql
