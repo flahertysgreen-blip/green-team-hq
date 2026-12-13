@@ -42,6 +42,7 @@ BEGIN
  EXCEPTION WHEN OTHERS THEN
   IF SQLERRM='Nonowner was accepted' THEN RAISE; END IF;
  END;
+ PERFORM set_config('test.is_owner','true',true);
  -- Reject duplicate IDs and preserve the already saved sequence.
  BEGIN
   PERFORM public.green_team_save_worker_route('11111111-1111-1111-1111-111111111111','2026-12-14',
