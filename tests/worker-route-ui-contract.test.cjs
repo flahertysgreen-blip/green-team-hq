@@ -75,3 +75,26 @@ test('worker-specific saved order precedes shared fallback and missing orders',(
  const assignments=new Map([['own',{route_stop_order:1}]]);
  assert.deepEqual(sort(assignments,jobs),['own','shared','missing']);
 });
+
+test('unsaved route drafts reject assignment and order changes',()=>{
+ const begin=owner.indexOf('function dispatchWorkerDraftStatus(workerId)');
+ const end=owner.indexOf('\nfunction dispatchWorkerRouteJobs(workerId)',begin);
+ assert.ok(begin>=0&&end>begin);
+ const check=new Function('workerId','dispatchWorkerDrafts','dispatchWorkerDraftSnapshots','dispatchWorkerDraftKey','dispatchWorkerSavedJobs','dbAssignments','jobs',owner.slice(begin,end)+';return dispatchWorkerDraftStatus(workerId);');
+ const assignments=[{id:'assignment-1',job_id:'job-1',contractor_id:'worker-1',status:'offered',route_stop_order:null}];
+ const jobs=[{id:'job-1',scheduled_date:'2026-12-13',route_stop_order:1}];
+ const snapshot=[{job_id:'job-1',assignment_id:'assignment-1',status:'offered',route_stop_order:null,shared_order:1,scheduled_date:'2026-12-13'}];
+ const run=()=>check('worker-1',{'day|worker-1':['job-1']},{'day|worker-1':snapshot},()=> 'day|worker-1',()=>jobs,assignments,jobs);
+ assert.equal(run(),'valid');
+ assignments[0].status='accepted';
+ assert.equal(run(),'stale');
+ assignments[0].status='offered';
+ assignments[0].route_stop_order=2;
+ assert.equal(run(),'stale');
+ assignments[0].route_stop_order=null;
+ jobs[0].route_stop_order=2;
+ assert.equal(run(),'stale');
+ jobs[0].route_stop_order=1;
+ assignments[0].id='replacement-assignment';
+ assert.equal(run(),'stale');
+});
