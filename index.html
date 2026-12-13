@@ -446,40 +446,51 @@ async function loadRealAssignments(){
   assignmentReady=true;return true;
 }
 async function assignmentSave(id){
-  if(!assignmentReady)return alert('Database assignments have not loaded. Refresh and try again.');
-  if(!session?.user?.id)return alert('Please sign in again.');
+  if(!assignmentReady||!session?.user?.id)return alert('Sign in and refresh assignments before saving.');
   const owner=await client.from('owner_accounts').select('user_id').eq('user_id',session.user.id).maybeSingle();
-  if(owner.error||!owner.data)return alert('Owner access could not be verified. Nothing was saved.');
+  if(owner.error||!owner.data)return alert('Owner access could not be verified. Nothing saved.');
   const note=document.getElementById('assignment-save-status-'+id);
-  const current=assignmentFor(id).people;
   const wanted=[];
-  for(const [name,entry] of Object.entries(current)){
+  for(const [name,entry] of Object.entries(assignmentFor(id).people)){
     const person=dbContractors.find(x=>x.name===name);
-    if(!person)return alert('Contractor '+name+' is missing from Supabase. Nothing saved.');
+    if(!person)return alert('Worker '+name+' is missing from Supabase. Nothing saved.');
     wanted.push({job_id:id,contractor_id:person.id,status:'Offered',agreed_pay:entry.pay,pay_approved:!!entry.approved});
   }
-  if(note)note.textContent='Saving to Supabase…';
-  const prior=dbAssignments.filter(x=>x.job_id===id);
-  // Update existing rows by primary key; insert only missing rows. Do not replace the full table.
-  for(const row of wanted){
-    const old=prior.find(x=>x.contractor_id===row.contractor_id);
-    const query=old?client.from('job_assignments').update({agreed_pay:row.agreed_pay,pay_approved:row.pay_approved}).eq('id',old.id):client.from('job_assignments').insert(row);
-    const {error}=await query;
-    if(error){if(note)note.textContent='Save failed — '+error.message;return}
-  }
-  const removed=prior.filter(x=>!wanted.some(y=>y.contractor_id===x.contractor_id));
-  if(removed.some(x=>x.accepted_at||String(x.status||'').toLowerCase()==='accepted'||x.pay_approved||x.agreed_pay!=null)){
-    if(note)note.textContent='Removal blocked: accepted or paid assignments require individual review. Refresh before changing crew.';
+  if(note)note.textContent='Checking current assignments…';
+  const {data:prior,error:readError}=await client.from('job_assignments')
+    .select('id,job_id,contractor_id,status,accepted_at,agreed_pay,pay_approved').eq('job_id',id);
+  if(readError){if(note)note.textContent='Could not verify assignments: '+readError.message;return}
+  const removed=(prior||[]).filter(x=>!wanted.some(y=>y.contractor_id===x.contractor_id));
+  if(removed.some(x=>x.accepted_at||['accepted','assigned'].includes(String(x.status||'').toLowerCase())||x.pay_approved||x.agreed_pay!=null)){
+    if(note)note.textContent='Removal blocked: assigned, accepted or paid work requires individual review. Refresh before changing crew.';
     return;
   }
-  if(removed.length){
-    if(!confirm('Remove '+removed.length+' saved subcontractor assignment(s) from this job?')){
-      if(note)note.textContent='Removal canceled; reload to review saved assignments.';return;
-    }
-    for(const row of removed){const {error}=await client.from('job_assignments').delete().eq('id',row.id);if(error){if(note)note.textContent='Removal failed — '+error.message;return}}
+  if(removed.length&&!confirm('Remove '+removed.length+' unaccepted, unpaid crew offer(s) from this job?')){if(note)note.textContent='No changes saved.';return}
+  const changes=wanted.filter(row=>{
+    const old=(prior||[]).find(x=>x.contractor_id===row.contractor_id);
+    return !old||Number(old.agreed_pay??-1)!==Number(row.agreed_pay??-1)||!!old.pay_approved!==row.pay_approved;
+  });
+  // Never silently rewrite accepted or assigned commitments.
+  if(changes.some(row=>{
+    const old=(prior||[]).find(x=>x.contractor_id===row.contractor_id);
+    return old&&(['accepted','assigned'].includes(String(old.status||'').toLowerCase())||old.accepted_at);
+  })){if(note)note.textContent='Accepted or assigned worker pay changes require separate review. No changes saved.';return}
+  if(note)note.textContent='Saving…';
+  for(const row of changes){
+    const old=(prior||[]).find(x=>x.contractor_id===row.contractor_id);
+    const query=old?client.from('job_assignments').update({agreed_pay:row.agreed_pay,pay_approved:row.pay_approved}).eq('id',old.id).eq('status',old.status).is('accepted_at',null)
+      :client.from('job_assignments').insert(row);
+    const {error}=await query;
+    if(error){if(note)note.textContent='Save stopped: '+error.message+'. Refresh to review any earlier changes.';return}
   }
-  await loadRealAssignments();
-  if(note)note.textContent=assignmentReady?'Saved to Supabase ✓':'Saved, but reload failed — refresh to verify';
+  for(const row of removed){
+    const {data,error}=await client.from('job_assignments').delete().eq('id',row.id).eq('status',row.status).is('accepted_at',null).is('agreed_pay',null).eq('pay_approved',false).select('id');
+    if(error||!data?.length){if(note)note.textContent='Removal stopped. Refresh and review the job; another change may have occurred.';return}
+  }
+  const verified=await loadRealAssignments();
+  renderAssignments();
+  const refreshed=document.getElementById('assignment-save-status-'+id);
+  if(refreshed)refreshed.textContent=verified?'Saved and refreshed ✓':'Save attempted; refresh to verify';
 }
 
 function payrollDateLabel(d){return new Date(d+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}
