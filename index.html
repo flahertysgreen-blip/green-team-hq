@@ -394,8 +394,9 @@ function billingReceiptDraft(customerId){
 }
 
 let billingPaymentDrafts=[];
-function billingDraftPayment(customerId){
+function billingDraftPayment(customerId,pricingId){
  const c=customers.find(x=>x.id===customerId);if(!c)return;
+ const selectedPricing=pricing.find(p=>p.id===pricingId&&p.customer_id===customerId&&p.active!==false&&p.price_period==='monthly');if(!selectedPricing)return alert('Choose a valid monthly subscription.');
  const amount=prompt('Amount received from '+c.name+' ($):');if(amount===null)return;
  const n=Number(amount);if(!Number.isFinite(n)||n<=0||Math.round(n*100)/100!==n)return alert('Enter a positive dollar amount with no more than two decimal places.');
  const method=prompt('Payment method: cash, check, card, online, or other','cash');if(method===null)return;
@@ -404,13 +405,13 @@ function billingDraftPayment(customerId){
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))return alert('Invalid billing month.');
  const date=prompt('Date received YYYY-MM-DD',today());if(date===null)return;
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T12:00:00Z'))||new Date(date+'T12:00:00Z').toISOString().slice(0,10)!==date)return alert('Invalid received date.');
- billingPaymentDrafts.push({customer_id:customerId,amount:n,method:m,period,date});
+ billingPaymentDrafts.push({customer_id:customerId,pricing_id:pricingId,amount:n,method:m,period,date});
  renderBilling();show('Temporary payment draft added. NOT saved or marked paid. Record payment in Lawn Buddy.');
 }
 function billingCopyPaymentDrafts(){
  if(!billingPaymentDrafts.length)return alert('There are no payment drafts to copy.');
- const lines=['UNPOSTED PAYMENT WORKSHEET — NOT PROOF OF PAYMENT','Customer | Billing month | Amount | Method | Received date'];
- for(const p of billingPaymentDrafts){const c=customers.find(x=>x.id===p.customer_id);lines.push([c?.name||'Unknown',p.period,billingMoney(p.amount),p.method,p.date].join(' | '))}
+ const lines=['UNPOSTED PAYMENT WORKSHEET — NOT PROOF OF PAYMENT','Customer | Property | Billing month | Amount | Method | Received date'];
+ for(const p of billingPaymentDrafts){const c=customers.find(x=>x.id===p.customer_id);const pr=pricing.find(x=>x.id===p.pricing_id),prop=properties.find(x=>x.id===pr?.property_id);lines.push([c?.name||'Unknown',prop?.address||'Customer-wide',p.period,billingMoney(p.amount),p.method,p.date].join(' | '))}
  lines.push('No entries are saved in Green Team HQ. Verify each payment in Lawn Buddy.');
  navigator.clipboard.writeText(lines.join('\n')).then(()=>alert('Unposted worksheet copied.')).catch(()=>alert('Copy failed. Try another browser.'));
 }
@@ -422,28 +423,27 @@ function billingDraftReconciliation(){
  if(!selected.length)return '<div class="card"><h3>Payment reconciliation preview</h3><p class="muted">Verify one subscription against Lawn Buddy using its checkbox to preview draft payments. This is NOT a posted balance.</p></div>';
  const rows=selected.map(p=>{
   const c=customers.find(x=>x.id===p.customer_id),property=properties.find(x=>x.id===p.property_id);
-  const count=monthly.filter(x=>x.customer_id===p.customer_id).length;
-  const payments=billingPaymentDrafts.filter(x=>x.customer_id===p.customer_id&&x.period===billingCycleMonth);
+  const payments=billingPaymentDrafts.filter(x=>x.customer_id===p.customer_id&&x.pricing_id===p.id&&x.period===billingCycleMonth);
   const paid=payments.reduce((sum,x)=>sum+Math.round(x.amount*100),0);
   const charge=Math.round(Number(p.customer_price)*100);
-  const valid=Number.isFinite(charge)&&charge>=0&&count===1;
+  const valid=Number.isFinite(charge)&&charge>=0;
   const remaining=Math.max(0,charge-paid)/100;
   const credit=Math.max(0,paid-charge)/100;
   const status=!valid?'Allocation required':paid===0?'No draft payment':paid<charge?'Partial draft':paid===charge?'Covered by drafts':'Draft overpayment';
   return '<tr><td>'+safe(c?.name||'Unknown')+'</td><td>'+safe(property?.address||'Customer-wide')+'</td><td>'+billingMoney(p.customer_price)+'</td><td>'+billingMoney(paid/100)+'</td><td>'+(valid?billingMoney(remaining):'—')+'</td><td>'+safe(status)+(valid&&credit>0?' · '+billingMoney(credit)+' excess':'')+'</td></tr>';
  }).join('');
- return '<div class="card"><h3>Payment reconciliation preview · '+safe(billingCycleMonth)+'</h3><p class="muted"><b>Simulation only.</b> This compares monthly pricing against unsaved payment drafts. It does not establish money received or customer balances. Customers with multiple active monthly subscriptions are blocked from automatic allocation; choose the specific property in Lawn Buddy. No invoice status is changed.</p><table><tr><th>Customer</th><th>Property</th><th>Listed price</th><th>Unposted drafts</th><th>Draft difference</th><th>Preview</th></tr>'+rows+'</table></div>';
+ return '<div class="card"><h3>Payment reconciliation preview · '+safe(billingCycleMonth)+'</h3><p class="muted"><b>Simulation only.</b> This compares monthly pricing against unsaved payment drafts. It does not establish money received or customer balances. Every temporary draft is explicitly tied to one pricing record/property; no customer-wide automatic allocation occurs. Verify against Lawn Buddy. No invoice status is changed.</p><table><tr><th>Customer</th><th>Property</th><th>Listed price</th><th>Unposted drafts</th><th>Draft difference</th><th>Preview</th></tr>'+rows+'</table></div>';
 }
 function billingPaymentDraftTable(){
- const rows=billingPaymentDrafts.map((p,i)=>{const c=customers.find(x=>x.id===p.customer_id);return '<tr><td>'+safe(c?.name||'Unknown')+'</td><td>'+safe(p.period)+'</td><td>'+billingMoney(p.amount)+'</td><td>'+safe(p.method)+'</td><td>'+safe(p.date)+'</td><td><button onclick="billingDeletePaymentDraft('+i+')">Remove</button></td></tr>'}).join('');
- return '<div class="card"><h3>Temporary payment reconciliation ('+billingPaymentDrafts.length+')</h3><button onclick="billingCopyPaymentDrafts()">Copy unposted payment worksheet</button><p class="muted">Entries are not saved, do not affect balances, and disappear when the page is reloaded. Use Lawn Buddy for actual payment recording until HQ payment posting is implemented.</p><table><tr><th>Customer</th><th>Billing month</th><th>Amount</th><th>Method</th><th>Received</th><th></th></tr>'+(rows||'<tr><td colspan="6">No drafts entered.</td></tr>')+'</table></div>';
+ const rows=billingPaymentDrafts.map((p,i)=>{const c=customers.find(x=>x.id===p.customer_id),pr=pricing.find(x=>x.id===p.pricing_id),prop=properties.find(x=>x.id===pr?.property_id);return '<tr><td>'+safe(c?.name||'Unknown')+'</td><td>'+safe(prop?.address||'Customer-wide')+'</td><td>'+safe(p.period)+'</td><td>'+billingMoney(p.amount)+'</td><td>'+safe(p.method)+'</td><td>'+safe(p.date)+'</td><td><button onclick="billingDeletePaymentDraft('+i+')">Remove</button></td></tr>'}).join('');
+ return '<div class="card"><h3>Temporary payment reconciliation ('+billingPaymentDrafts.length+')</h3><button onclick="billingCopyPaymentDrafts()">Copy unposted payment worksheet</button><p class="muted">Entries are not saved, do not affect balances, and disappear when the page is reloaded. Use Lawn Buddy for actual payment recording until HQ payment posting is implemented.</p><table><tr><th>Customer</th><th>Property</th><th>Billing month</th><th>Amount</th><th>Method</th><th>Received</th><th></th></tr>'+(rows||'<tr><td colspan="7">No drafts entered.</td></tr>')+'</table></div>';
 }
 function renderBilling(){
  const monthly=pricing.filter(p=>p.active!==false&&p.price_period==='monthly'&&p.customer_price!=null);
  const visible=monthly.filter(r=>{const c=customers.find(x=>x.id===r.customer_id);const p=properties.find(x=>x.id===r.property_id);return (billingNameFilter===''||[c?.name,p?.address].join(' ').toLowerCase().includes(billingNameFilter.toLowerCase()))});
  const visit=jobs.filter(j=>payrollDone(j)&&!billingInvoices.some(i=>i.job_id===j.id)).map(j=>({j,p:propFor(j)})).filter(x=>{const r=x.p&&pricingFor(x.p.customer_id,x.p.id);return r?.price_period==='visit'&&r.customer_price!=null});
  const sum=visible.reduce((v,r)=>v+Number(r.customer_price||0),0);
- const rows=visible.map(r=>{const c=customers.find(x=>x.id===r.customer_id),p=properties.find(x=>x.id===r.property_id);return '<tr><td>'+safe(c?.name||'Unknown')+'</td><td>'+safe(p?.address||'Customer-wide')+'</td><td>'+billingMoney(r.customer_price)+'</td><td><b>Not imported</b></td><td><input type="checkbox" style="width:auto" aria-label="Verified against Lawn Buddy" data-id="'+safe(r.id)+'" '+(billingConfirmed[r.id]?'checked':'')+' onchange="billingToggleConfirmed(this.dataset.id,this.checked)"></td><td><button data-customer="'+safe(r.customer_id)+'" onclick="billingReceiptDraft(this.dataset.customer)">Cash receipt draft</button> <button data-customer="'+safe(r.customer_id)+'" onclick="billingDraftPayment(this.dataset.customer)">Payment draft</button></td></tr>'}).join('');
+ const rows=visible.map(r=>{const c=customers.find(x=>x.id===r.customer_id),p=properties.find(x=>x.id===r.property_id);return '<tr><td>'+safe(c?.name||'Unknown')+'</td><td>'+safe(p?.address||'Customer-wide')+'</td><td>'+billingMoney(r.customer_price)+'</td><td><b>Not imported</b></td><td><input type="checkbox" style="width:auto" aria-label="Verified against Lawn Buddy" data-id="'+safe(r.id)+'" '+(billingConfirmed[r.id]?'checked':'')+' onchange="billingToggleConfirmed(this.dataset.id,this.checked)"></td><td><button data-customer="'+safe(r.customer_id)+'" onclick="billingReceiptDraft(this.dataset.customer)">Cash receipt draft</button> <button data-customer="'+safe(r.customer_id)+'" data-pricing="'+safe(r.id)+'" onclick="billingDraftPayment(this.dataset.customer,this.dataset.pricing)">Payment draft</button></td></tr>'}).join('');
  const visitRows=visit.map(({j,p})=>'<tr><td>'+safe(nameFor(p))+' · '+safe(j.service_type)+'</td><td>'+safe(payrollJobDate(j))+'</td><td>'+billingMoney(pricingFor(p.customer_id,p.id).customer_price)+'</td></tr>').join('');
  const invoiceRows=billingInvoices.map(i=>'<tr><td>'+safe(customers.find(c=>c.id===i.customer_id)?.name||'Unknown')+'</td><td>'+billingMoney(i.amount)+'</td><td>'+safe(i.due_date||'—')+'</td><td>'+safe(i.paid_at?'Paid':i.status||'Unknown')+'</td></tr>').join('');
  $('content').innerHTML='<div class="row"><h2>🧾 Billing reconciliation · STAGING</h2><button onclick="reload()">↻ Refresh</button></div>'+
