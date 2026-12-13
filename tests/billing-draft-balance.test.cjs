@@ -174,7 +174,7 @@ test('route mapping does not silently drop missing-address or excess stops',()=>
  assert.deepEqual(short,{total:2,missing:1,overLimit:false});
  const long=readiness(()=>Array.from({length:11},(_,i)=>({id:i})),()=> '123 Main St')();
  assert.deepEqual(long,{total:11,missing:0,overLimit:true});
- assert.match(html,/No stops were omitted/);
+ assert.match(html,/Use the numbered route-group buttons below/);
  assert.match(html,/\$\('tabLaunch'\)\.classList\.remove\('active'\)/);
 });
 
