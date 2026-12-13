@@ -573,22 +573,33 @@ async function dispatchAssignUnassigned(){
   if(!assignmentReady||!session?.user?.id)return alert('Sign in and refresh assignments before dispatching.');
   const day=assignmentDate,filter=assignmentFilter;
   const selected=dispatchCrewSelection.filter(n=>dbContractors.some(c=>c.name===n));
+  const selectedIds=[...new Set(dispatchSelectedJobs)];
   if(!selected.length)return alert('Select at least one available worker.');
+  if(!selectedIds.length)return alert('Select the stops you want to dispatch.');
   const dayJobs=jobs.filter(j=>j.scheduled_date===day&&[j.service_type,nameFor(propFor(j)),propFor(j)?.address].join(' ').toLowerCase().includes(filter.toLowerCase()));
-  if(!dayJobs.length)return alert('No jobs match this day and filter.');
+  const chosen=dayJobs.filter(j=>selectedIds.includes(j.id));
+  if(chosen.length!==selectedIds.length)return alert('Your stop selection changed. Review the date and filter before dispatching.');
   const owner=await client.from('owner_accounts').select('user_id').eq('user_id',session.user.id).maybeSingle();
   if(owner.error||!owner.data)return alert('Owner access could not be verified. No changes made.');
-  const {data:latest,error:readError}=await client.from('job_assignments').select('job_id').in('job_id',dayJobs.map(j=>j.id));
+  const {data:latest,error:readError}=await client.from('job_assignments').select('job_id').in('job_id',chosen.map(j=>j.id));
   if(readError)return alert('Could not verify current assignments. No changes made: '+readError.message);
   const occupied=new Set((latest||[]).map(a=>a.job_id));
-  const unassigned=dayJobs.filter(j=>!occupied.has(j.id)&&dispatchSelectedJobs.includes(j.id));
-  if(!unassigned.length){await loadRealAssignments();renderAssignments();return alert('No selected jobs remain unassigned. Refresh and review your selection.')}
-  if(!confirm('Offer '+unassigned.length+' unassigned jobs on '+day+' to '+selected.join(' + ')+'? '+(dayJobs.length-unassigned.length)+' assigned jobs will be skipped. No pay will be set.'))return;
-  const rows=unassigned.flatMap(j=>selected.map(name=>({job_id:j.id,contractor_id:dbContractors.find(c=>c.name===name).id,status:'Offered',agreed_pay:null,pay_approved:false})));
+  if(chosen.some(j=>occupied.has(j.id))){
+    await loadRealAssignments();dispatchSelectedJobs=[];renderAssignments();
+    return alert('At least one selected stop was assigned since you opened the screen. Nothing saved. Review and reselect the stops.');
+  }
+  if(!confirm('Offer '+chosen.length+' selected jobs on '+day+' to '+selected.join(' + ')+'? Existing assignments and other dates will not change. No pay will be set.'))return;
+  // Recheck after confirmation to reduce stale writes. Database uniqueness/RLS remain the final guard.
+  const {data:check,error:checkError}=await client.from('job_assignments').select('job_id').in('job_id',selectedIds);
+  if(checkError||check?.length){
+    await loadRealAssignments();dispatchSelectedJobs=[];renderAssignments();
+    return alert('Assignments changed or could not be rechecked. Nothing saved. Review and reselect stops.');
+  }
+  const rows=chosen.flatMap(j=>selected.map(name=>({job_id:j.id,contractor_id:dbContractors.find(c=>c.name===name).id,status:'Offered',agreed_pay:null,pay_approved:false})));
   const {error}=await client.from('job_assignments').insert(rows);
-  if(error){await loadRealAssignments();renderAssignments();return alert('Dispatch save failed. Refresh and verify: '+error.message)}
+  if(error){await loadRealAssignments();dispatchSelectedJobs=[];renderAssignments();return alert('Dispatch save failed. Refresh and verify before retrying: '+error.message)}
   const reloaded=await loadRealAssignments();dispatchSelectedJobs=[];renderAssignments();
-  alert(reloaded?'Saved '+unassigned.length+' jobs for '+selected.join(' + ')+'. Existing assignments and other dates untouched.':'Save submitted but verification failed. Refresh and check.');
+  alert(reloaded?'Saved '+chosen.length+' selected jobs for '+selected.join(' + ')+'. Other dates untouched.':'Save submitted but verification failed. Refresh and check.');
 }
 function dispatchOpenDay(day){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return;
