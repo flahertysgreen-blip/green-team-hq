@@ -156,6 +156,31 @@ create trigger billing_cycle_send_guard_trigger
  before insert or update of status,subscription_id on public.billing_cycles
  for each row execute function public.billing_cycle_send_guard();
 
+-- Preserve a paid cycle's identity and amount. A payment is tied to a specific
+-- subscription/month; changing that cycle afterward would misstate its balance.
+-- Corrections require a reviewed adjustment workflow, not editing history.
+create or replace function public.billing_cycle_paid_lock()
+returns trigger language plpgsql security invoker set search_path=public as $sql$
+begin
+ if exists (
+   select 1 from public.billing_payment_entries p
+   where p.billing_cycle_id=old.id and p.voided_at is null
+ ) and (
+   new.subscription_id is distinct from old.subscription_id
+   or new.billing_month is distinct from old.billing_month
+   or new.amount is distinct from old.amount
+   or new.invoice_id is distinct from old.invoice_id
+   or new.status='void'
+ ) then
+   raise exception 'Cycle with active payments cannot be reassigned, repriced, or voided';
+ end if;
+ return new;
+end $sql$;
+drop trigger if exists billing_cycle_paid_lock_trigger on public.billing_cycles;
+create trigger billing_cycle_paid_lock_trigger
+ before update on public.billing_cycles
+ for each row execute function public.billing_cycle_paid_lock();
+
 -- New payments must be attributed to the authenticated owner and start unvoided.
 -- Client-supplied recorded_by cannot impersonate another user.
 create or replace function public.billing_payment_insert_guard()
