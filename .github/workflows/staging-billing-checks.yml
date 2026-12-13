@@ -27,4 +27,4 @@ jobs:
           console.log('Embedded JavaScript syntax OK');
           NODE
       - name: Run billing reconciliation regression tests
-        run: node --test tests/billing-draft-balance.test.cjs
+        run: node --test tests/*.test.cjs
