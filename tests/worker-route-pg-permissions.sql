@@ -29,3 +29,26 @@ BEGIN
 END
 $test$;
 RESET ROLE;
+
+-- An authenticated user without owner access must also be denied.
+-- These are disposable test session settings, not production authentication.
+SELECT set_config('test.user_id','88888888-8888-8888-8888-888888888888',false);
+SELECT set_config('test.is_owner','false',false);
+GRANT USAGE ON SCHEMA auth TO authenticated;
+GRANT EXECUTE ON FUNCTION auth.uid() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_green_team_owner() TO authenticated;
+SET ROLE authenticated;
+DO $test$
+BEGIN
+ BEGIN
+  PERFORM public.green_team_save_worker_route(
+   '11111111-1111-1111-1111-111111111111','2026-12-14',
+   '[{"id":"aaaaaaaa-0000-0000-0000-000000000001","expected_order":null,"expected_status":"offered"}]'::jsonb
+  );
+  RAISE EXCEPTION 'Nonowner authenticated execution unexpectedly succeeded';
+ EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'Owner access required' THEN RAISE; END IF;
+ END;
+END
+$test$;
+RESET ROLE;
