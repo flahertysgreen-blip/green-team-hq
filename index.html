@@ -159,6 +159,12 @@ function crewOptimize(){if(crewOrderSavePending)return show('Wait for the route 
 function crewMoveOrder(id,direction){if(crewOrderSavePending)return show('Wait for the route save to finish.',true);let ids=crewOrdered().map(j=>j.id),i=ids.indexOf(id),j=i+direction;if(j<0||j>=ids.length)return;[ids[i],ids[j]]=[ids[j],ids[i]];crewOrder=ids;renderCrew()}
 function crewOrdered(){const list=crewJobList();const preview=new Map(crewOrder.map((id,i)=>[id,i]));return list.slice().sort((a,b)=>{const ai=preview.get(a.id),bi=preview.get(b.id);if(ai!==undefined||bi!==undefined){if(ai===undefined)return 1;if(bi===undefined)return -1;return ai-bi}const ao=a.route_stop_order??9999,bo=b.route_stop_order??9999;return ao-bo||String(a.id).localeCompare(String(b.id))})}
 let crewOrderSavePending=false;
+// Prevent accidental loss of route previews or interruption of a route save.
+window.addEventListener('beforeunload',event=>{
+ if(!crewOrderSavePending&&!crewOrder.length&&!Object.keys(crewMoved).length)return;
+ event.preventDefault();
+ event.returnValue='';
+});
 async function crewSaveOrder(){
  if(crewOrderSavePending)return show('Route save already in progress. Please wait.',true);
  if(!session?.user?.id||!assignmentReady)return show('Sign in and load assignments before saving.',true);
