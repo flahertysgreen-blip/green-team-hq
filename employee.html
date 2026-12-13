@@ -6,7 +6,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.8/dist/umd/supabase.min.js"></script></head>
 <body><header><div class="row"><h1>🍀 Green Team HQ · My Route</h1><button id="signout" class="secondary hidden">Sign out</button></div></header>
 <main><p id="status" role="status" aria-live="polite"></p>
-<section id="login" class="card"><h2>Employee sign in</h2><p class="muted">Use your individual Green Team account. Never use the owner's login.</p><form id="loginForm"><label>Email<input id="email" type="email" autocomplete="username" required></label><label>Password<input id="password" type="password" autocomplete="current-password" required></label><button type="submit">Sign in</button></form></section>
+<section id="login" class="card"><h2>Employee sign in</h2><p class="muted">Use your individual Green Team account. Never use the owner's login.</p><form id="loginForm"><label>Email<input id="email" type="email" autocomplete="username" required></label><label>Password<input id="password" type="password" autocomplete="current-password" required></label><button type="submit">Sign in</button> <button type="button" id="forgot" class="secondary">Forgot password?</button></form><form id="resetForm" class="hidden"><h3>Set a new password</h3><label>New password<input id="newPassword" type="password" autocomplete="new-password" minlength="12" required></label><button type="submit">Update password</button></form></section>
 <section id="app" class="hidden"><div class="card"><div class="row"><div><h2 id="welcome">My route</h2><p class="muted">Only your assigned jobs appear here. No billing or pay details.</p></div><button id="refresh" class="secondary">Refresh</button></div><label>Route date<input id="date" type="date"></label><div class="row"><button id="prev" class="secondary">Previous day</button><button id="today" class="secondary">Today</button><button id="next" class="secondary">Next day</button></div></div><div class="card"><h2>Assigned stops</h2><div id="stops"></div></div></section></main>
 <script>
 'use strict';
@@ -16,13 +16,13 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const easternToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const addDays=(s,n)=>{const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
 const status=(s,error=false)=>{$('status').textContent=s;$('status').className=error?'error':'muted'};
-let employee=null;
+let employee=null;let recoveryMode=false;
 function display(){const active=!!employee;$('login').classList.toggle('hidden',active);$('app').classList.toggle('hidden',!active);$('signout').classList.toggle('hidden',!active);$('welcome').textContent=active?'My route · '+employee.name:'My route'}
 async function loadIdentity(){
  employee=null;display();
  if(!db)return status('Could not load the sign-in library. Check your connection.',true);
  const {data:auth,error:authError}=await db.auth.getUser();
- if(authError||!auth?.user)return status('Sign in to view your assigned route.');
+ if(authError||!auth?.user)return status('Sign in to view your assigned route.');if(recoveryMode){$('login').classList.remove('hidden');$('app').classList.add('hidden');$('resetForm').classList.remove('hidden');return status('Choose a new password to finish account recovery.')}
  const {data,error}=await db.from('contractors').select('id,name').eq('user_id',auth.user.id).eq('active',true).maybeSingle();
  if(error)return status('Could not verify employee access: '+error.message,true);
  if(!data)return status('This account is not linked to an active employee. Ask the owner to connect your account.',true);
@@ -47,6 +47,9 @@ async function loadRoute(){
  status('Route loaded · '+(jobs||[]).length+' stop(s).');
 }
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();if(!db)return status('Sign-in unavailable.',true);status('Signing in…');const {error}=await db.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});$('password').value='';if(error)return status(error.message,true);await loadIdentity()});
+$('forgot').addEventListener('click',async()=>{if(!db)return status('Password reset unavailable.',true);const email=$('email').value.trim();if(!email||!$('email').checkValidity())return status('Enter your email address first.',true);status('Sending password reset instructions…');const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});status(error?'Could not request a reset: '+error.message:'If this email belongs to an account, check its inbox for reset instructions.',!!error)});
+$('resetForm').addEventListener('submit',async e=>{e.preventDefault();if(!recoveryMode)return;const password=$('newPassword').value;if(password.length<12)return status('Use at least 12 characters.',true);const {error}=await db.auth.updateUser({password});if(error)return status('Could not update password: '+error.message,true);$('newPassword').value='';recoveryMode=false;$('resetForm').classList.add('hidden');status('Password updated.');await loadIdentity()});
+if(db)db.auth.onAuthStateChange(event=>{if(event==='PASSWORD_RECOVERY'){recoveryMode=true;$('login').classList.remove('hidden');$('app').classList.add('hidden');$('resetForm').classList.remove('hidden');status('Choose a new password to finish account recovery.')}});
 $('signout').addEventListener('click',async()=>{if(db)await db.auth.signOut();employee=null;display();$('stops').textContent='';status('Signed out.')});
 $('refresh').addEventListener('click',loadRoute);$('date').addEventListener('change',loadRoute);
 $('prev').addEventListener('click',()=>{$('date').value=addDays($('date').value,-1);loadRoute()});
