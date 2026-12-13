@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Green Team HQ | My Route</title>
+<style>
+:root{font:16px system-ui,Segoe UI,sans-serif;color:#173c29;background:#f4f7f2}*{box-sizing:border-box}body{margin:0}header{background:#163e2c;color:white;padding:18px}header h1{font-size:1.25rem;margin:0}main{max-width:760px;margin:20px auto;padding:0 14px}.card{background:white;border:1px solid #d7e1d5;border-radius:12px;padding:18px;margin:12px 0;box-shadow:0 2px 6px #163e2c0a}input,button{font:inherit;padding:11px;border-radius:8px;border:1px solid #a9bba9}input{width:100%;margin:6px 0 12px}button{cursor:pointer;background:#163e2c;color:white;border:0}button.secondary{background:white;color:#163e2c;border:1px solid #a9bba9}.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.muted{color:#53685a}.error{color:#9b2424}.stop{border-left:4px solid #b08b3c;padding-left:12px;margin:18px 0}.stop h3{margin:4px 0}a{color:#17613a;font-weight:600}.hidden{display:none}#status{min-height:1.5em}small{display:block}</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.8/dist/umd/supabase.min.js"></script></head>
+<body><header><div class="row"><h1>🍀 Green Team HQ · My Route</h1><button id="signout" class="secondary hidden">Sign out</button></div></header>
+<main><p id="status" role="status" aria-live="polite"></p>
+<section id="login" class="card"><h2>Employee sign in</h2><p class="muted">Use your individual Green Team account. Never use the owner's login.</p><form id="loginForm"><label>Email<input id="email" type="email" autocomplete="username" required></label><label>Password<input id="password" type="password" autocomplete="current-password" required></label><button type="submit">Sign in</button></form></section>
+<section id="app" class="hidden"><div class="card"><div class="row"><div><h2 id="welcome">My route</h2><p class="muted">Only your assigned jobs appear here. No billing or pay details.</p></div><button id="refresh" class="secondary">Refresh</button></div><label>Route date<input id="date" type="date"></label><div class="row"><button id="prev" class="secondary">Previous day</button><button id="today" class="secondary">Today</button><button id="next" class="secondary">Next day</button></div></div><div class="card"><h2>Assigned stops</h2><div id="stops"></div></div></section></main>
+<script>
+'use strict';
+const db=window.supabase?.createClient('https://fwosqywzvxryapgcjpli.supabase.co','sb_publishable_422OkG64TXKAbvBNMLGIAA_AhJ0kyGq',{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const easternToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const addDays=(s,n)=>{const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
+const status=(s,error=false)=>{$('status').textContent=s;$('status').className=error?'error':'muted'};
+let employee=null;
+function display(){const active=!!employee;$('login').classList.toggle('hidden',active);$('app').classList.toggle('hidden',!active);$('signout').classList.toggle('hidden',!active);$('welcome').textContent=active?'My route · '+employee.name:'My route'}
+async function loadIdentity(){
+ employee=null;display();
+ if(!db)return status('Could not load the sign-in library. Check your connection.',true);
+ const {data:auth,error:authError}=await db.auth.getUser();
+ if(authError||!auth?.user)return status('Sign in to view your assigned route.');
+ const {data,error}=await db.from('contractors').select('id,name').eq('user_id',auth.user.id).eq('active',true).maybeSingle();
+ if(error)return status('Could not verify employee access: '+error.message,true);
+ if(!data)return status('This account is not linked to an active employee. Ask the owner to connect your account.',true);
+ employee=data;display();await loadRoute();
+}
+async function loadRoute(){
+ if(!employee)return;
+ const date=$('date').value;
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return status('Choose a valid date.',true);
+ status('Loading your route…');$('stops').textContent='';
+ const {data:assignments,error:aError}=await db.from('job_assignments').select('job_id,status').eq('contractor_id',employee.id).in('status',['offered','assigned','accepted']);
+ if(aError)return status('Could not load assignments: '+aError.message,true);
+ const ids=[...new Set((assignments||[]).map(a=>a.job_id))];
+ if(!ids.length){$('stops').textContent='No assigned jobs for this date.';return status('Route loaded.')}
+ const {data:jobs,error:jError}=await db.from('jobs').select('id,property_id,service_type,description,status,scheduled_date,route_stop_order').in('id',ids).eq('scheduled_date',date).order('route_stop_order',{ascending:true,nullsFirst:false});
+ if(jError)return status('Could not load jobs: '+jError.message,true);
+ const propIds=[...new Set((jobs||[]).map(j=>j.property_id).filter(Boolean))];
+ let props=[];
+ if(propIds.length){const result=await db.from('properties').select('id,property_name,address,city,state,zip_code').in('id',propIds);if(result.error)return status('Could not load job addresses: '+result.error.message,true);props=result.data||[]}
+ const byId=new Map(props.map(p=>[p.id,p]));
+ $('stops').innerHTML=(jobs||[]).map((j,i)=>{const p=byId.get(j.property_id)||{},address=[p.address,p.city,p.state,p.zip_code].filter(Boolean).join(', ');const map='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address);return '<article class="stop"><h3>'+(i+1)+'. '+esc(j.service_type)+'</h3><strong>'+esc(p.property_name||address||'Address unavailable')+'</strong><small class="muted">'+esc(address)+'</small><p>'+esc(j.description||'')+'</p><small>Status: '+esc(j.status||'Scheduled')+'</small>'+(address?'<p><a href="'+map+'" target="_blank" rel="noopener noreferrer">Navigate to stop ↗</a></p>':'')+'</article>'}).join('')||'<p>No assigned jobs for this date.</p>';
+ status('Route loaded · '+(jobs||[]).length+' stop(s).');
+}
+$('loginForm').addEventListener('submit',async e=>{e.preventDefault();if(!db)return status('Sign-in unavailable.',true);status('Signing in…');const {error}=await db.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});$('password').value='';if(error)return status(error.message,true);await loadIdentity()});
+$('signout').addEventListener('click',async()=>{if(db)await db.auth.signOut();employee=null;display();$('stops').textContent='';status('Signed out.')});
+$('refresh').addEventListener('click',loadRoute);$('date').addEventListener('change',loadRoute);
+$('prev').addEventListener('click',()=>{$('date').value=addDays($('date').value,-1);loadRoute()});
+$('next').addEventListener('click',()=>{$('date').value=addDays($('date').value,1);loadRoute()});
+$('today').addEventListener('click',()=>{$('date').value=easternToday();loadRoute()});
+$('date').value=easternToday();loadIdentity();
+</script></body></html>
