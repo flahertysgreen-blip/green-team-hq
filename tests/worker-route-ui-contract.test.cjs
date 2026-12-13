@@ -110,3 +110,15 @@ test('route save checks all day jobs without truncating worker history',()=>{
  assert.match(save,/offset\+=200/);
  assert.doesNotMatch(save,/\.eq\('contractor_id',workerId\);/);
 });
+
+test('worker route save rejects fresh assignment status or worker changes',()=>{
+ const begin=owner.indexOf('async function dispatchSaveWorkerRoute(workerId)');
+ const end=owner.indexOf('async function dispatchCopyWorkerRoute(workerId)',begin);
+ assert.ok(begin>=0&&end>begin);
+ const save=owner.slice(begin,end);
+ assert.match(save,/select\('id,job_id,contractor_id,status,route_stop_order'\)/);
+ assert.match(save,/now\.status!==a\.status/);
+ assert.match(save,/now\.contractor_id!==a\.contractor_id/);
+ assert.match(save,/dispatchWorkerDraftStatus\(workerId\)!=='valid'\)throw Error/);
+ assert.ok(save.indexOf('now.status!==a.status')<save.indexOf("client.rpc('green_team_save_worker_route'"),'fresh status verified before RPC');
+});
