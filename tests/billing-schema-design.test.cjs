@@ -27,3 +27,10 @@ test('draft schema cannot initiate charges or messages',()=>{
  assert.doesNotMatch(sql,/http_post|net\.http|stripe\.charges|globalpayments\.charge/i);
  assert.match(sql,/NOT APPLIED/);
 });
+
+test('payment inserts require owner identity and cannot begin voided',()=>{
+ assert.match(sql,/create or replace function public\.billing_payment_insert_guard\(\)/);
+ assert.match(sql,/new\.recorded_by is distinct from auth\.uid\(\)/);
+ assert.match(sql,/new\.voided_at is not null or new\.void_reason is not null/);
+ assert.match(sql,/Only an authenticated owner may record payments/);
+});
