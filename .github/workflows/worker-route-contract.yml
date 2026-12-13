@@ -5,6 +5,9 @@ on:
     paths:
       - 'docs/worker-route-sql-review.sql'
       - 'tests/worker-route-sql-contract.test.cjs'
+      - 'tests/worker-route-ui-contract.test.cjs'
+      - 'index.html'
+      - 'employee.html'
       - '.github/workflows/worker-route-contract.yml'
   pull_request:
     paths:
@@ -22,4 +25,4 @@ jobs:
         with:
           node-version: '22'
       - name: Validate worker route SQL contract
-        run: node --test tests/worker-route-sql-contract.test.cjs
+        run: node --test tests/worker-route-sql-contract.test.cjs tests/worker-route-ui-contract.test.cjs
