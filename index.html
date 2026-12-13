@@ -418,11 +418,16 @@ function billingCopyPaymentDrafts(){
 
 function billingDeletePaymentDraft(i){billingPaymentDrafts.splice(i,1);renderBilling()}
 function billingDraftBalance(pricingRecord,month,drafts){
- const charge=Math.round(Number(pricingRecord.customer_price)*100);
- if(!Number.isSafeInteger(charge)||charge<0)return {status:'Invalid price',due:null,credit:null,paid:null};
+ const price=Number(pricingRecord.customer_price);
+ const charge=Math.round(price*100);
+ if(!Number.isFinite(price)||price<0||!Number.isSafeInteger(charge))return {status:'Invalid price',due:null,credit:null,paid:null};
  const matching=drafts.filter(p=>p.pricing_id===pricingRecord.id&&p.customer_id===pricingRecord.customer_id&&p.period===month);
- const paid=matching.reduce((total,p)=>total+Math.round(Number(p.amount)*100),0);
- if(!Number.isSafeInteger(paid)||paid<0)return {status:'Invalid payment',due:null,credit:null,paid:null};
+ let paid=0;
+ for(const p of matching){
+  const amount=Number(p.amount),cents=Math.round(amount*100);
+  if(!Number.isFinite(amount)||amount<=0||!Number.isSafeInteger(cents)||Math.abs(amount*100-cents)>0.000001||!Number.isSafeInteger(paid+cents))return {status:'Invalid payment',due:null,credit:null,paid:null};
+  paid+=cents;
+ }
  return {status:paid===0?'No draft payment':paid<charge?'Partial draft':paid===charge?'Covered by drafts':'Draft overpayment',due:Math.max(0,charge-paid)/100,credit:Math.max(0,paid-charge)/100,paid:paid/100};
 }
 function billingDraftReconciliation(){
