@@ -467,16 +467,32 @@ function billingDraftBalance(pricingRecord,month,drafts){
  }
  return {status:paid===0?'No draft payment':paid<charge?'Partial draft':paid===charge?'Covered by drafts':'Draft overpayment',due:Math.max(0,charge-paid)/100,credit:Math.max(0,paid-charge)/100,paid:paid/100};
 }
+function billingDraftSummary(selected,month,drafts){
+ let chargeCents=0,paidCents=0,dueCents=0,creditCents=0,invalid=0;
+ for(const p of selected){
+  const b=billingDraftBalance(p,month,drafts);
+  if(b.due===null||b.paid===null||b.credit===null){invalid++;continue;}
+  const priceCents=Math.round(Number(p.customer_price)*100);
+  const receivedCents=Math.round(b.paid*100);
+  const remainingCents=Math.round(b.due*100);
+  const excessCents=Math.round(b.credit*100);
+  if(![priceCents,receivedCents,remainingCents,excessCents].every(Number.isSafeInteger)||
+   ![chargeCents+priceCents,paidCents+receivedCents,dueCents+remainingCents,creditCents+excessCents].every(Number.isSafeInteger)){invalid++;continue;}
+  chargeCents+=priceCents;paidCents+=receivedCents;dueCents+=remainingCents;creditCents+=excessCents;
+ }
+ return {count:selected.length,invalid,listed:chargeCents/100,drafted:paidCents/100,remaining:dueCents/100,excess:creditCents/100};
+}
 function billingDraftReconciliation(){
  const monthly=pricing.filter(p=>p.active!==false&&p.price_period==='monthly'&&p.customer_price!=null);
  const selected=monthly.filter(p=>billingConfirmed[p.id]);
  if(!selected.length)return '<div class="card"><h3>Payment reconciliation preview</h3><p class="muted">Verify one subscription against Lawn Buddy using its checkbox to preview draft payments. This is NOT a posted balance.</p></div>';
+ const summary=billingDraftSummary(selected,billingCycleMonth,billingPaymentDrafts);
  const rows=selected.map(p=>{
   const c=customers.find(x=>x.id===p.customer_id),property=properties.find(x=>x.id===p.property_id);
   const balance=billingDraftBalance(p,billingCycleMonth,billingPaymentDrafts);
   return '<tr><td>'+safe(c?.name||'Unknown')+'</td><td>'+safe(property?.address||'Customer-wide')+'</td><td>'+billingMoney(p.customer_price)+'</td><td>'+(balance.paid===null?'—':billingMoney(balance.paid))+'</td><td>'+(balance.due===null?'—':billingMoney(balance.due))+'</td><td>'+safe(balance.status)+(balance.credit>0?' · '+billingMoney(balance.credit)+' excess':'')+'</td></tr>';
  }).join('');
- return '<div class="card"><h3>Payment reconciliation preview · '+safe(billingCycleMonth)+'</h3><p class="muted"><b>Simulation only.</b> This compares monthly pricing against unsaved payment drafts. It does not establish money received or customer balances. Every draft is explicitly tied to a pricing record/property. Verify against Lawn Buddy. No invoice status is changed.</p><table><tr><th>Customer</th><th>Property</th><th>Listed price</th><th>Unposted drafts</th><th>Draft difference</th><th>Preview</th></tr>'+rows+'</table></div>';
+ return '<div class="card"><h3>Payment reconciliation preview · '+safe(billingCycleMonth)+'</h3><p class="muted"><b>Simulation only.</b> This compares monthly pricing against unsaved payment drafts. It does not establish money received or customer balances. Every draft is explicitly tied to a pricing record/property. Verify against Lawn Buddy. No invoice status is changed.</p><p><b>Preview totals for '+summary.count+' selected subscriptions:</b> Listed '+billingMoney(summary.listed)+' · Unposted drafts '+billingMoney(summary.drafted)+' · Remaining '+billingMoney(summary.remaining)+' · Excess '+billingMoney(summary.excess)+(summary.invalid?' · <b>'+summary.invalid+' invalid record(s) excluded from totals</b>':'')+'. These are NOT actual receivables.</p><table><tr><th>Customer</th><th>Property</th><th>Listed price</th><th>Unposted drafts</th><th>Draft difference</th><th>Preview</th></tr>'+rows+'</table></div>';
 }
 function billingPaymentDraftTable(){
  const rows=billingPaymentDrafts.map((p,i)=>{const c=customers.find(x=>x.id===p.customer_id),pr=pricing.find(x=>x.id===p.pricing_id),prop=properties.find(x=>x.id===pr?.property_id);return '<tr><td>'+safe(c?.name||'Unknown')+'</td><td>'+safe(prop?.address||'Customer-wide')+'</td><td>'+safe(p.period)+'</td><td>'+billingMoney(p.amount)+'</td><td>'+safe(p.method)+'</td><td>'+safe(p.date)+'</td><td><button onclick="billingDeletePaymentDraft('+i+')">Remove</button></td></tr>'}).join('');
