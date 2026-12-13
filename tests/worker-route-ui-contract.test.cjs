@@ -139,3 +139,13 @@ test('route save aborts when selected day or owner session changes during networ
  assert.match(save,/assignmentDate!==day\|\|session\?\.user\?\.id!==owner\.data\.user_id/);
  assert.ok(save.indexOf('assignmentDate!==day')<save.indexOf("client.rpc('green_team_save_worker_route'"));
 });
+
+test('route save rejects reordered draft during asynchronous verification',()=>{
+ const begin=owner.indexOf('async function dispatchSaveWorkerRoute(workerId)');
+ const end=owner.indexOf('async function dispatchCopyWorkerRoute(workerId)',begin);
+ assert.ok(begin>=0&&end>begin);
+ const save=owner.slice(begin,end);
+ assert.match(save,/const latestRouteIds=dispatchWorkerRouteJobs\(workerId\)\.map\(j=>j\.id\)/);
+ assert.match(save,/route\.some\(\(j,i\)=>j\.id!==latestRouteIds\[i\]\)/);
+ assert.ok(save.indexOf('const latestRouteIds=')<save.indexOf("client.rpc('green_team_save_worker_route'"));
+});
