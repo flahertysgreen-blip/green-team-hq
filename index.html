@@ -429,10 +429,14 @@ const assignmentStorageKey='green-team-hq-assignments-test-v1';
 
 async function loadRealAssignments(){
   assignmentReady=false;dbContractors=[];dbAssignments=[];assignmentDemo={};
-  const [c,a]=await Promise.all([
+  let [c,a]=await Promise.all([
     client.from('contractors').select('id,name,active,user_id').eq('active',true),
-    client.from('job_assignments').select('id,job_id,contractor_id,status,accepted_at')
+    client.from('job_assignments').select('id,job_id,contractor_id,status,accepted_at,route_stop_order')
   ]);
+  // Keep existing production schema usable until the worker-specific order column is approved.
+  if(a.error&&['42703','PGRST204'].includes(String(a.error.code||''))&&/route_stop_order/i.test(a.error.message||'')){
+    a=await client.from('job_assignments').select('id,job_id,contractor_id,status,accepted_at');
+  }
   if(c.error||a.error){show('Assignments could not be loaded: '+(c.error||a.error).message,true);return false}
   const pay=await client.rpc('green_team_owner_assignment_pay');if(pay.error){show('Owner assignment pay could not be loaded: '+pay.error.message,true);return false}const payById=new Map((pay.data||[]).map(p=>[p.id,p]));dbContractors=c.data||[];dbAssignments=(a.data||[]).map(row=>({...row,agreed_pay:payById.get(row.id)?.agreed_pay??null,pay_approved:!!payById.get(row.id)?.pay_approved}));
   // Only show server-saved assignments. The old browser-only sandbox is never uploaded automatically.
@@ -687,10 +691,14 @@ function dispatchChooseArea(ids){
 let dispatchWorkerDrafts={};
 function dispatchWorkerDraftKey(workerId){return assignmentDate+'|'+workerId}
 function dispatchWorkerSavedJobs(workerId){
- const assignedIds=new Set(dbAssignments.filter(a=>a.contractor_id===workerId).map(a=>a.job_id));
+ const assignedRows=dbAssignments.filter(a=>a.contractor_id===workerId);
+ const assignedIds=new Set(assignedRows.map(a=>a.job_id));
+ const orderByJob=new Map(assignedRows.map(a=>[a.job_id,a.route_stop_order]));
  return jobs.filter(j=>j.scheduled_date===assignmentDate&&assignedIds.has(j.id)).sort((a,b)=>{
-  const ao=a.route_stop_order??9999,bo=b.route_stop_order??9999;
-  return ao-bo||String(a.id).localeCompare(String(b.id));
+  const ownA=orderByJob.get(a.id),ownB=orderByJob.get(b.id);
+  const rankA=ownA!=null?[0,Number(ownA)]:a.route_stop_order!=null?[1,Number(a.route_stop_order)]:[2,0];
+  const rankB=ownB!=null?[0,Number(ownB)]:b.route_stop_order!=null?[1,Number(b.route_stop_order)]:[2,0];
+  return rankA[0]-rankB[0]||rankA[1]-rankB[1]||String(a.id).localeCompare(String(b.id));
  });
 }
 function dispatchWorkerDraftStatus(workerId){
@@ -757,10 +765,10 @@ function dispatchExportWorkerCsv(workerId){
  const route=dispatchWorkerRouteJobs(workerId);
  if(!route.length)return alert('No saved assignments for this worker on this date.');
  const cell=v=>{const raw=String(v??'');const protectedValue=/^[\s]*[=+\-@\t\r]/.test(raw)?"'"+raw:raw;return '"'+protectedValue.replace(/"/g,'""')+'"';};
- const rows=[['Stop','Date','Worker','Customer','Service','Address','Offer status','Saved shared stop order']];
+ const rows=[['Stop','Date','Worker','Customer','Service','Address','Offer status','Saved order source','Saved order number']];
  route.forEach((j,i)=>{
   const p=propFor(j),assignment=dbAssignments.find(a=>a.job_id===j.id&&a.contractor_id===workerId);
-  rows.push([i+1,assignmentDate,worker.name,nameFor(p)||'',j.service_type||'',[p?.address,p?.city,p?.state,p?.zip_code].filter(Boolean).join(', '),assignment?.status||'',j.route_stop_order??'']);
+  rows.push([i+1,assignmentDate,worker.name,nameFor(p)||'',j.service_type||'',[p?.address,p?.city,p?.state,p?.zip_code].filter(Boolean).join(', '),assignment?.status||'',assignment?.route_stop_order!=null?'Worker':'Shared',assignment?.route_stop_order??j.route_stop_order??'']);
  });
  const csv='\uFEFF'+rows.map(row=>row.map(cell).join(',')).join('\r\n');
  const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
@@ -775,7 +783,7 @@ function dispatchCrewWorkload(){
    const accepted=assigned.filter(j=>dbAssignments.some(a=>a.job_id===j.id&&a.contractor_id===c.id&&String(a.status||'').toLowerCase()==='accepted'));
    return {id:c.id,name:c.name,assigned:assigned.length,accepted:accepted.length};
  }).filter(r=>r.assigned||dispatchCrewSelection.includes(r.name)).sort((a,b)=>b.assigned-a.assigned||a.name.localeCompare(b.name));
- return `<div class="card"><h3>Daily crew workload · ${safe(assignmentDate)}</h3><p class="muted">Saved assignments per worker. Open a worker to review their own stops and copy a route without financial information. Stop order is still shared across the day, not saved separately for each worker.</p>${rows.length?`<div class="list">${rows.map(r=>`<details style="padding:8px 0"><summary style="cursor:pointer"><b>${safe(r.name)}</b> · ${r.assigned} jobs · ${r.accepted} accepted</summary><div style="padding:8px 0">${dispatchWorkerRouteJobs(r.id).map((j,i,arr)=>`<p style="margin:4px 0">${i+1}. ${safe(nameFor(propFor(j))||'Customer')} — ${safe(propFor(j)?.address||'Address unavailable')} <button type="button" aria-label="Move worker stop up" ${i===0?'disabled':''} onclick="dispatchMoveWorkerStop(\'${safe(r.id)}\',\'${safe(j.id)}\',-1)">↑</button> <button type="button" aria-label="Move worker stop down" ${i===arr.length-1?'disabled':''} onclick="dispatchMoveWorkerStop(\'${safe(r.id)}\',\'${safe(j.id)}\',1)">↓</button></p>`).join('')||'<p class="muted">No saved assignments yet.</p>'}${dispatchWorkerDraftStatus(r.id)==='stale'?`<p class="muted"><b>Outdated route preview:</b> assignments changed. Discard it before copying, exporting, or reordering.</p><button type="button" onclick="dispatchDiscardWorkerDraft(\'${safe(r.id)}\')">Discard outdated preview</button>`:dispatchWorkerDraftStatus(r.id)==='valid'?`<p class="muted"><b>Unsaved worker route preview.</b> Copy/export uses this draft; employees will NOT see it.</p><button type="button" onclick="dispatchDiscardWorkerDraft(\'${safe(r.id)}\')">Discard worker preview</button>`:''}${dispatchWorkerRouteAudit(r.id)}<button type="button" ${!r.assigned?'disabled':''} onclick="dispatchCopyWorkerRoute('${safe(r.id)}')">Copy this worker's route</button> <button type="button" ${!r.assigned?'disabled':''} onclick="dispatchExportWorkerCsv('${safe(r.id)}')">Export worker CSV</button></div></details>`).join('')}</div>`:'<p class="muted">No workers assigned for this date yet.</p>'}</div>`;
+ return `<div class="card"><h3>Daily crew workload · ${safe(assignmentDate)}</h3><p class="muted">Saved assignments per worker. Open a worker to review their own stops and copy a route without financial information. Worker-specific saved order is used when available; otherwise the shared daily order is used. Reordering here remains an unsaved preview.</p>${rows.length?`<div class="list">${rows.map(r=>`<details style="padding:8px 0"><summary style="cursor:pointer"><b>${safe(r.name)}</b> · ${r.assigned} jobs · ${r.accepted} accepted</summary><div style="padding:8px 0">${dispatchWorkerRouteJobs(r.id).map((j,i,arr)=>`<p style="margin:4px 0">${i+1}. ${safe(nameFor(propFor(j))||'Customer')} — ${safe(propFor(j)?.address||'Address unavailable')} <button type="button" aria-label="Move worker stop up" ${i===0?'disabled':''} onclick="dispatchMoveWorkerStop(\'${safe(r.id)}\',\'${safe(j.id)}\',-1)">↑</button> <button type="button" aria-label="Move worker stop down" ${i===arr.length-1?'disabled':''} onclick="dispatchMoveWorkerStop(\'${safe(r.id)}\',\'${safe(j.id)}\',1)">↓</button></p>`).join('')||'<p class="muted">No saved assignments yet.</p>'}${dispatchWorkerDraftStatus(r.id)==='stale'?`<p class="muted"><b>Outdated route preview:</b> assignments changed. Discard it before copying, exporting, or reordering.</p><button type="button" onclick="dispatchDiscardWorkerDraft(\'${safe(r.id)}\')">Discard outdated preview</button>`:dispatchWorkerDraftStatus(r.id)==='valid'?`<p class="muted"><b>Unsaved worker route preview.</b> Copy/export uses this draft; employees will NOT see it.</p><button type="button" onclick="dispatchDiscardWorkerDraft(\'${safe(r.id)}\')">Discard worker preview</button>`:''}${dispatchWorkerRouteAudit(r.id)}<button type="button" ${!r.assigned?'disabled':''} onclick="dispatchCopyWorkerRoute('${safe(r.id)}')">Copy this worker's route</button> <button type="button" ${!r.assigned?'disabled':''} onclick="dispatchExportWorkerCsv('${safe(r.id)}')">Export worker CSV</button></div></details>`).join('')}</div>`:'<p class="muted">No workers assigned for this date yet.</p>'}</div>`;
 }
 function dispatchMoveStop(id,direction){
  const available=new Set(jobs.filter(j=>j.scheduled_date===assignmentDate&&!dbAssignments.some(a=>a.job_id===j.id)).map(j=>j.id));
