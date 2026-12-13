@@ -122,3 +122,11 @@ test('worker route save rejects fresh assignment status or worker changes',()=>{
  assert.match(save,/dispatchWorkerDraftStatus\(workerId\)!=='valid'\)throw Error/);
  assert.ok(save.indexOf('now.status!==a.status')<save.indexOf("client.rpc('green_team_save_worker_route'"),'fresh status verified before RPC');
 });
+
+test('atomic route request includes current assignment status',()=>{
+ const begin=owner.indexOf('async function dispatchSaveWorkerRoute(workerId)');
+ const end=owner.indexOf('async function dispatchCopyWorkerRoute(workerId)',begin);
+ const save=owner.slice(begin,end);
+ assert.match(save,/expected_status:a\.status/);
+ assert.match(save,/now\.status!==a\.status/);
+});
