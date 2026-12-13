@@ -718,11 +718,21 @@ async function dispatchCopyRoute(){
  const value=lines.join('\\n');
  try{if(!navigator.clipboard?.writeText)throw Error('Clipboard unavailable');await navigator.clipboard.writeText(value);alert('Route preview copied. Paste it into a message or document.')}catch(e){window.prompt('Copy this route preview:',value)}
 }
+function dispatchOpenRouteEditor(){
+ if(typeof crewOrderSavePending!=='undefined'&&crewOrderSavePending)return alert('A route save is already in progress.');
+ if(typeof crewOrder!=='undefined'&&crewOrder.length&&!confirm('Discard the unsaved route-order preview in the Crew calendar and open this day?'))return;
+ if(typeof crewMoved!=='undefined'&&Object.keys(crewMoved).length&&!confirm('There are unsaved date-move previews in the Crew calendar. Open this day without discarding those previews?'))return;
+ crewDay=assignmentDate;
+ crewOrder=[];
+ crewFilterName='';
+ tab='crew';
+ render();
+}
 function dispatchPreview(){
  const available=new Map(jobs.filter(j=>j.scheduled_date===assignmentDate&&!dbAssignments.some(a=>a.job_id===j.id)).map(j=>[j.id,j]));
  const ordered=dispatchSelectedJobs.map(id=>available.get(id)).filter(Boolean);
  if(!ordered.length)return '<p class="muted">Select stops above to preview the route before dispatching.</p>';
- return `<div style="margin-top:12px;padding:12px;border:1px solid #ddd;border-radius:8px"><b>Dispatch preview · ${ordered.length} stops</b><p class="muted">Crew: ${dispatchCrewSelection.length?dispatchCrewSelection.map(safe).join(' + '):'Choose workers above'} · Date: ${safe(assignmentDate)}</p><ol>${ordered.map((j,i)=>`<li style="padding:4px 0">${safe(nameFor(propFor(j))||'Customer')} — ${safe(propFor(j)?.address||'Address unavailable')} <button type="button" aria-label="Move stop up" onclick="dispatchMoveStop('${safe(j.id)}',-1)" ${i===0?'disabled':''}>↑</button> <button type="button" aria-label="Move stop down" onclick="dispatchMoveStop('${safe(j.id)}',1)" ${i===ordered.length-1?'disabled':''}>↓</button></li>`).join('')}</ol><div class="tools"><button type="button" onclick="dispatchSortSelectedByStreet()">Sort selected stops by street</button><button type="button" onclick="dispatchCopyRoute()">Copy route preview</button></div><p class="muted">Use arrows to arrange your planning preview. This order is not saved to the database or sent to employees. Dispatch only offers the selected jobs; it does not optimize driving directions.</p></div>`;
+ return `<div style="margin-top:12px;padding:12px;border:1px solid #ddd;border-radius:8px"><b>Dispatch preview · ${ordered.length} stops</b><p class="muted">Crew: ${dispatchCrewSelection.length?dispatchCrewSelection.map(safe).join(' + '):'Choose workers above'} · Date: ${safe(assignmentDate)}</p><ol>${ordered.map((j,i)=>`<li style="padding:4px 0">${safe(nameFor(propFor(j))||'Customer')} — ${safe(propFor(j)?.address||'Address unavailable')} <button type="button" aria-label="Move stop up" onclick="dispatchMoveStop('${safe(j.id)}',-1)" ${i===0?'disabled':''}>↑</button> <button type="button" aria-label="Move stop down" onclick="dispatchMoveStop('${safe(j.id)}',1)" ${i===ordered.length-1?'disabled':''}>↓</button></li>`).join('')}</ol><div class="tools"><button type="button" onclick="dispatchSortSelectedByStreet()">Sort selected stops by street</button><button type="button" onclick="dispatchCopyRoute()">Copy route preview</button><button type="button" onclick="dispatchOpenRouteEditor()">Open saved route editor</button></div><p class="muted">Use arrows to arrange your planning preview. This preview order is not saved. Use Open saved route editor to save the shared daily stop sequence for employees. Dispatch only offers the selected jobs; it does not optimize driving directions.</p></div>`;
 }
 function dispatchQuickPanel(){
  const dayJobs=jobs.filter(j=>j.scheduled_date===assignmentDate&&[j.service_type,nameFor(propFor(j)),propFor(j)?.address].join(' ').toLowerCase().includes(assignmentFilter.toLowerCase()));
