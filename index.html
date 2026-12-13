@@ -424,6 +424,28 @@ function billingCopyPaymentDrafts(){
  navigator.clipboard.writeText(lines.join('\n')).then(()=>alert('Unposted worksheet copied.')).catch(()=>alert('Copy failed. Try another browser.'));
 }
 
+function billingCsvCell(value){
+ const raw=String(value??'');
+ const protectedValue=/^\s*[=+@-]/.test(raw)?"'"+raw:raw;
+ return '"'+protectedValue.replace(/"/g,'""')+'"';
+}
+function billingPaymentDraftCsv(drafts,customerRows,pricingRows,propertyRows){
+ const lines=[['Customer','Property','Billing month','Amount','Method','Received date','Status'].map(billingCsvCell).join(',')];
+ for(const p of drafts){
+  const c=customerRows.find(x=>x.id===p.customer_id);
+  const pr=pricingRows.find(x=>x.id===p.pricing_id);
+  const property=propertyRows.find(x=>x.id===pr?.property_id);
+  lines.push([c?.name||'Unknown',property?.address||'Customer-wide',p.period,p.amount,p.method,p.date,'UNPOSTED - NOT PROOF OF PAYMENT'].map(billingCsvCell).join(','));
+ }
+ return lines.join('\r\n')+'\r\n';
+}
+function billingExportPaymentDrafts(){
+ if(!billingPaymentDrafts.length)return alert('There are no unposted payment drafts to export.');
+ const csv=billingPaymentDraftCsv(billingPaymentDrafts,customers,pricing,properties);
+ const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8;'}));
+ const a=document.createElement('a');a.href=url;a.download='green-team-unposted-payment-drafts.csv';
+ document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+}
 function billingDeletePaymentDraft(i){billingPaymentDrafts.splice(i,1);renderBilling()}
 function billingDraftBalance(pricingRecord,month,drafts){
  const price=Number(pricingRecord.customer_price);
@@ -451,7 +473,7 @@ function billingDraftReconciliation(){
 }
 function billingPaymentDraftTable(){
  const rows=billingPaymentDrafts.map((p,i)=>{const c=customers.find(x=>x.id===p.customer_id),pr=pricing.find(x=>x.id===p.pricing_id),prop=properties.find(x=>x.id===pr?.property_id);return '<tr><td>'+safe(c?.name||'Unknown')+'</td><td>'+safe(prop?.address||'Customer-wide')+'</td><td>'+safe(p.period)+'</td><td>'+billingMoney(p.amount)+'</td><td>'+safe(p.method)+'</td><td>'+safe(p.date)+'</td><td><button onclick="billingDeletePaymentDraft('+i+')">Remove</button></td></tr>'}).join('');
- return '<div class="card"><h3>Temporary payment reconciliation ('+billingPaymentDrafts.length+')</h3><button onclick="billingCopyPaymentDrafts()">Copy unposted payment worksheet</button><p class="muted">Entries are not saved, do not affect balances, and disappear when the page is reloaded. Use Lawn Buddy for actual payment recording until HQ payment posting is implemented.</p><table><tr><th>Customer</th><th>Property</th><th>Billing month</th><th>Amount</th><th>Method</th><th>Received</th><th></th></tr>'+(rows||'<tr><td colspan="7">No drafts entered.</td></tr>')+'</table></div>';
+ return '<div class="card"><h3>Temporary payment reconciliation ('+billingPaymentDrafts.length+')</h3><button onclick="billingCopyPaymentDrafts()">Copy unposted payment worksheet</button> <button onclick="billingExportPaymentDrafts()">Export unposted CSV</button><p class="muted">Entries are not saved, do not affect balances, and disappear when the page is reloaded. Use Lawn Buddy for actual payment recording until HQ payment posting is implemented.</p><table><tr><th>Customer</th><th>Property</th><th>Billing month</th><th>Amount</th><th>Method</th><th>Received</th><th></th></tr>'+(rows||'<tr><td colspan="7">No drafts entered.</td></tr>')+'</table></div>';
 }
 function renderBilling(){
  const monthly=pricing.filter(p=>p.active!==false&&p.price_period==='monthly'&&p.customer_price!=null);
