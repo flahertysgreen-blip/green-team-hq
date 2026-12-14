@@ -144,6 +144,14 @@ $('printRoute').addEventListener('click',()=>{if(!employee)return status('Sign i
 document.addEventListener('visibilitychange',()=>{
  if(document.visibilityState==='visible'&&employee&&loadedRouteDate&&$('date').value===loadedRouteDate&&!activityPending.size)loadRoute();
 });
+// Route information may be stale after a connection drops. Reload it when
+// connectivity returns, but never interrupt an activity write in progress.
+window.addEventListener('offline',()=>{
+ if(employee)status('Connection lost. Your route may be outdated; do not record work until you reconnect.',true);
+});
+window.addEventListener('online',()=>{
+ if(employee&&!activityPending.size)loadRoute();
+});
 $('refresh').addEventListener('click',loadRoute);$('date').addEventListener('change',loadRoute);
 $('prev').addEventListener('click',()=>{$('date').value=addDays($('date').value,-1);loadRoute()});
 $('next').addEventListener('click',()=>{$('date').value=addDays($('date').value,1);loadRoute()});
