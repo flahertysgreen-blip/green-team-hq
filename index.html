@@ -15,7 +15,20 @@ function displayAuth(){const logged=!!session;$('login').classList.toggle('hidde
 async function login(e){e.preventDefault();if(!client)return show('Supabase library could not load. Check internet access.',true);show('Signing in…');const {data,error}=await client.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});$('password').value='';if(error)return dbError(error);session=data.session;await enter()}
 async function logout(){billingPaymentDrafts=[];billingConfirmed={};billingReceiptDraftText='';await client.auth.signOut();session=null;customers=[];properties=[];jobs=[];recurring=[];payRules=[];displayAuth();show('Signed out')}
 async function enter(){displayAuth();if(!session)return;const {data,error}=await client.from('owner_accounts').select('user_id').eq('user_id',session.user.id).maybeSingle();if(error||!data){await client.auth.signOut();session=null;displayAuth();return show(error?'Owner access could not be verified: '+error.message:'This account is not authorized as the owner.',true)}show('Owner access verified. Loading records…');await reload()}
-async function reload(){const queries=await Promise.all([client.from('customers').select('id,name,phone,email,notes').order('name'),client.from('properties').select('id,customer_id,property_name,address,city,state,zip_code').order('address'),client.from('jobs').select('id,property_id,service_type,description,status,scheduled_date,window_start,window_end,started_at,finished_at,route_stop_order').order('scheduled_date',{ascending:true,nullsFirst:false}).limit(1000),client.from('recurring_services').select('id,property_id,service_type,frequency,next_service_date,active').order('next_service_date',{ascending:true,nullsFirst:false})]);const err=queries.find(q=>q.error);if(err){dbError(err.error);return false;}[customers,properties,jobs,recurring]=queries.map(q=>q.data||[]);const assignmentsLoaded=await loadRealAssignments();await loadCrewActivity();await loadPayRules();await loadPricing();await loadBilling();show(assignmentsLoaded?'Connected to Supabase. '+jobs.length+' jobs loaded.':'Jobs loaded, but crew assignments or owner pay access failed. Check the error and retry before scheduling or approving pay.',!assignmentsLoaded);render();return assignmentsLoaded}
+async function reload(){
+ // Fetch all jobs in stable pages. The former 1000-job cap could silently
+ // omit upcoming work after enough historical jobs accumulated.
+ async function readAllJobs(){
+  const rows=[];
+  for(let offset=0;;offset+=500){
+   const page=await client.from('jobs').select('id,property_id,service_type,description,status,scheduled_date,window_start,window_end,started_at,finished_at,route_stop_order').order('scheduled_date',{ascending:true,nullsFirst:false}).order('id',{ascending:true}).range(offset,offset+499);
+   if(page.error)return {error:page.error,data:[]};
+   rows.push(...(page.data||[]));
+   if((page.data||[]).length<500)break;
+  }
+  return {error:null,data:rows};
+ }
+ const queries=await Promise.all([client.from('customers').select('id,name,phone,email,notes').order('name'),client.from('properties').select('id,customer_id,property_name,address,city,state,zip_code').order('address'),readAllJobs(),client.from('recurring_services').select('id,property_id,service_type,frequency,next_service_date,active').order('next_service_date',{ascending:true,nullsFirst:false})]);const err=queries.find(q=>q.error);if(err){dbError(err.error);return false;}[customers,properties,jobs,recurring]=queries.map(q=>q.data||[]);const assignmentsLoaded=await loadRealAssignments();await loadCrewActivity();await loadPayRules();await loadPricing();await loadBilling();show(assignmentsLoaded?'Connected to Supabase. '+jobs.length+' jobs loaded.':'Jobs loaded, but crew assignments or owner pay access failed. Check the error and retry before scheduling or approving pay.',!assignmentsLoaded);render();return assignmentsLoaded}
 function nameFor(p){return customers.find(c=>c.id===p?.customer_id)?.name||'Unknown customer'}
 function propFor(j){return properties.find(p=>p.id===j.property_id)}
 function customerOptions(){return customers.map(c=>`<option value="${safe(c.id)}">${safe(c.name)}</option>`).join('')}
