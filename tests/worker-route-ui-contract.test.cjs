@@ -507,3 +507,9 @@ test('canceled stops are excluded from offered route totals',()=>{
  const canceled=jobs.filter(j=>['cancelled','canceled'].includes(j.status)).length;
  assert.equal(jobs.length-actionable.size-canceled,1);
 });
+
+test('employee portal explains pending offers are not actionable',()=>{
+ assert.match(employee,/Your assigned jobs and pending offers appear here/);
+ assert.match(employee,/Offers cannot be marked started or completed until assigned/);
+ assert.match(employee,/No billing or pay details/);
+});
