@@ -261,3 +261,13 @@ test('dashboard pagination actually combines pages and propagates page errors',a
  assert.equal(bad.result.error.message,'Page two failed');
  assert.equal(bad.result.data.length,0,'partial data must never be treated as complete');
 });
+
+test('owner pay metadata is paginated and incomplete joins block assignment readiness',()=>{
+ const begin=owner.indexOf('async function loadRealAssignments()');
+ const end=owner.indexOf('\nasync function ',begin+10);
+ const load=owner.slice(begin,end<0?undefined:end);
+ assert.match(load,/client\.rpc\('green_team_owner_assignment_pay'\)\.order\('id',\{ascending:true\}\)\.range\(offset,offset\+499\)/);
+ assert.match(load,/payRows\.push\(\.\.\.\(page\.data\|\|\[\]\)\)/);
+ assert.match(load,/a\.data\.some\(row=>!payById\.has\(row\.id\)\)/);
+ assert.match(load,/Owner assignment pay is incomplete/);
+});
