@@ -137,20 +137,25 @@ $('stops').addEventListener('click',async e=>{const b=e.target.closest('button[d
  if(['cancelled','canceled'].includes(String(scheduledJob[0].status||'').toLowerCase())){await loadRoute();if(employee?.id===workerId&&$('date').value===selectedDate)status('This job has been canceled. Your route has been refreshed.',true);return}
  // Confirm that this job was actually displayed on the loaded route before recording activity.
  if(![...$('stops').querySelectorAll('button[data-job]')].some(x=>x.dataset.job===jobId)){await loadRoute();if(employee?.id===workerId&&$('date').value===selectedDate)status('This stop is no longer on your route. Your route has been refreshed.',true);return}
- const {error}=await db.from('job_activity').insert({job_id:jobId,contractor_id:workerId,event_type:eventType});if(employee?.id!==workerId||$('date').value!==selectedDate||routeRequest!==request)return;if(error){if(error.code==='23505'||error.code==='23514'){await loadRoute();if(employee?.id!==workerId||$('date').value!==selectedDate)return;return status('This job activity has already been recorded or the job was completed. Your route has been refreshed.',true)}return status('Could not save activity: '+error.message,true)}await loadRoute();if(employee?.id!==workerId||$('date').value!==selectedDate)return;status('Saved '+eventType+' activity for your job.')}catch(err){if(employee?.id===workerId&&$('date').value===selectedDate&&routeRequest===request)status('Could not save activity: '+(err?.message||'Unexpected error'),true)}finally{activityPending.delete(jobId);buttons.forEach(x=>{if(x.isConnected)x.disabled=false})}});
+ const {error}=await db.from('job_activity').insert({job_id:jobId,contractor_id:workerId,event_type:eventType});if(employee?.id!==workerId||$('date').value!==selectedDate||routeRequest!==request)return;if(error){if(error.code==='23505'||error.code==='23514'){await loadRoute();if(employee?.id!==workerId||$('date').value!==selectedDate)return;return status('This job activity has already been recorded or the job was completed. Your route has been refreshed.',true)}return status('Could not save activity: '+error.message,true)}await loadRoute();if(employee?.id!==workerId||$('date').value!==selectedDate)return;status('Saved '+eventType+' activity for your job.')}catch(err){if(employee?.id===workerId&&$('date').value===selectedDate&&routeRequest===request)status('Could not save activity: '+(err?.message||'Unexpected error'),true)}finally{activityPending.delete(jobId);buttons.forEach(x=>{if(x.isConnected)x.disabled=false});if(refreshAfterActivity&&!activityPending.size){refreshAfterActivity=false;if(employee&&navigator.onLine)loadRoute()}}});
 $('printRoute').addEventListener('click',()=>{if(!employee)return status('Sign in to print your route.',true);if(!loadedRouteDate||loadedRouteDate!==$('date').value||!$('stops').querySelector('.stop'))return status('Wait for the selected route to finish loading before printing.',true);window.print()});
 // A worker returning to the route after switching apps should see the latest
 // owner assignments and job statuses rather than an old cached route.
 document.addEventListener('visibilitychange',()=>{
- if(document.visibilityState==='visible'&&employee&&loadedRouteDate&&$('date').value===loadedRouteDate&&!activityPending.size)loadRoute();
+ if(document.visibilityState!=='visible'||!employee||!loadedRouteDate||$('date').value!==loadedRouteDate)return;
+ if(activityPending.size){refreshAfterActivity=true;return}
+ loadRoute();
 });
 // Route information may be stale after a connection drops. Reload it when
 // connectivity returns, but never interrupt an activity write in progress.
+let refreshAfterActivity=false;
 window.addEventListener('offline',()=>{
  if(employee)status('Connection lost. Your route may be outdated; do not record work until you reconnect.',true);
 });
 window.addEventListener('online',()=>{
- if(employee&&!activityPending.size)loadRoute();
+ if(!employee)return;
+ if(activityPending.size){refreshAfterActivity=true;return}
+ loadRoute();
 });
 $('refresh').addEventListener('click',loadRoute);$('date').addEventListener('change',loadRoute);
 $('prev').addEventListener('click',()=>{$('date').value=addDays($('date').value,-1);loadRoute()});
