@@ -43,7 +43,9 @@ async function loadRoute(){
  async function readWorkerAssignments(columns){
   const rows=[];
   for(let offset=0;;offset+=500){
-   const page=await db.from('job_assignments').select(columns).eq('contractor_id',workerId).order('id',{ascending:true}).range(offset,offset+499);
+   let page;
+   try{page=await db.from('job_assignments').select(columns).eq('contractor_id',workerId).order('id',{ascending:true}).range(offset,offset+499)}
+   catch(err){if(request!==routeRequest||employee?.id!==workerId||$('date').value!==date)return {data:[],stale:true,error:null};return {data:[],error:{message:err?.message||'Network error'}}}
    if(request!==routeRequest||employee?.id!==workerId||$('date').value!==date)return {data:[],stale:true,error:null};
    if(page.error)return {data:[],error:page.error};
    rows.push(...(page.data||[]));
