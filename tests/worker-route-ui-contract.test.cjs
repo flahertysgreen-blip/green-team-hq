@@ -653,3 +653,15 @@ test('owner route activity counts are scoped to the selected route jobs',()=>{
  assert.match(summary,/dbAssignments\.filter\(a=>ids\.has\(a\.job_id\)&&\['assigned','accepted'\]/);
  assert.match(summary,/if\(active\.has\(key\)&&a\.event_type in counts\)/);
 });
+
+
+test('older overlapping crew activity loads cannot overwrite newer results',()=>{
+ assert.match(owner,/let crewActivity=\[\],crewActivityReady=false,crewActivityRequest=0/);
+ const start=owner.indexOf('async function loadCrewActivity(){');
+ const end=owner.indexOf('async function crewRefreshActivity()',start);
+ const code=owner.slice(start,end);
+ assert.match(code,/const request=\+\+crewActivityRequest/);
+ assert.match(code,/if\(request!==crewActivityRequest\)return/);
+ assert.ok(code.indexOf('if(request!==crewActivityRequest)return')<code.indexOf('if(error)'));
+ assert.ok(code.lastIndexOf('if(request!==crewActivityRequest)return')<code.indexOf('crewActivity=rows'));
+});
