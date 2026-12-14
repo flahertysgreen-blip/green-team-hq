@@ -392,3 +392,13 @@ test('employee activity confirmations verify route identity after refresh',()=>{
  assert.equal(code.split(guard).length-1,3);
  assert.match(code,/status\('Saved '\+eventType\+' activity for your job\.'\)/);
 });
+
+test('employee cannot record work from a route loaded for another date',()=>{
+ const begin=employee.indexOf("$('stops').addEventListener('click',async e=>");
+ const end=employee.indexOf("\n$('printRoute').addEventListener",begin);
+ const code=employee.slice(begin,end);
+ const guard="loadedRouteDate!==selectedDate";
+ assert.ok(code.includes(guard));
+ assert.ok(code.indexOf(guard)<code.indexOf("confirm('Record "));
+ assert.ok(code.indexOf(guard)<code.indexOf("db.from('job_activity').insert("));
+});
