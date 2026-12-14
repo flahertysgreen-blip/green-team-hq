@@ -665,3 +665,15 @@ test('older overlapping crew activity loads cannot overwrite newer results',()=>
  assert.ok(code.indexOf('if(request!==crewActivityRequest)return')<code.indexOf('if(error)'));
  assert.ok(code.lastIndexOf('if(request!==crewActivityRequest)return')<code.indexOf('crewActivity=rows'));
 });
+
+
+test('superseded owner refresh cannot render or announce stale success',()=>{
+ const start=owner.indexOf('async function crewRefreshActivity(){');
+ const end=owner.indexOf('function crewActivityForJob(',start);
+ const code=owner.slice(start,end);
+ assert.match(code,/const refresh=crewActivityRequest\+1/);
+ assert.match(code,/await loadCrewActivity\(\)/);
+ assert.match(code,/if\(refresh!==crewActivityRequest\)return/);
+ assert.ok(code.indexOf('if(refresh!==crewActivityRequest)return')<code.indexOf('renderCrew()'));
+ assert.ok(code.indexOf('if(refresh!==crewActivityRequest)return')<code.indexOf("show('Crew activity refreshed.')"));
+});
