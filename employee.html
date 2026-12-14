@@ -34,9 +34,9 @@ async function loadRoute(){
  if(!employee)return;
  const request=++routeRequest;const workerId=employee.id;
  const date=$('date').value;
- loadedRouteDate=null;$('printRoute').disabled=true;$('printedDate').textContent='';$('routeSummary').textContent='';
+ loadedRouteDate=null;$('printRoute').disabled=true;$('printedDate').textContent='';$('routeSummary').textContent='';$('stops').textContent='';
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return status('Choose a valid date.',true);
- status('Loading your route…');$('stops').textContent='';
+ status('Loading your route…');
  // Fetch every assignment, not just the first API page. A worker with
  // years of recurring history must still see today's route.
  async function readWorkerAssignments(columns){
