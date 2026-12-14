@@ -697,3 +697,14 @@ test('manual crew refresh reports failure instead of silently showing stale prog
  assert.match(code,/if\(crewActivityReady\)show\('Crew activity refreshed\.'\);else show\('Crew activity could not be refreshed/);
  assert.ok(code.indexOf('renderCrew()')<code.indexOf('if(crewActivityReady)show('));
 });
+
+
+test('owner crew progress shows last successful load time, never stale timestamp after failure',()=>{
+ assert.match(owner,/crewActivityLoadedAt=null/);
+ const start=owner.indexOf('async function loadCrewActivity(){');
+ const end=owner.indexOf('async function crewRefreshActivity()',start);
+ const code=owner.slice(start,end);
+ assert.match(code,/crewActivityReady=false;crewActivityLoadedAt=null/);
+ assert.match(code,/crewActivity=rows;crewActivityReady=true;crewActivityLoadedAt=new Date\(\)/);
+ assert.match(owner,/Last loaded: \$\{safe\(crewActivityLoadedAt\?/);
+});
