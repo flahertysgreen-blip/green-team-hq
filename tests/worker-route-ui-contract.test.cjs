@@ -462,3 +462,14 @@ test('employee date validation rejects nonexistent calendar dates',()=>{
  assert.equal(valid('2026-13-01'),false);
  assert.equal(valid('2026-12-13'),true);
 });
+
+test('employee route summary separates actionable, completed and offered stops',()=>{
+ const begin=employee.indexOf('const assignedCount=orderedJobs.filter(');
+ const end=employee.indexOf("status('Route loaded · '+orderedJobs.length",begin);
+ const code=employee.slice(begin,end);
+ assert.ok(begin>=0&&end>begin);
+ assert.match(code,/actionable\.has\(j\.id\)/);
+ assert.match(code,/latest\.get\(j\.id\)==='completed'/);
+ assert.match(code,/offeredCount=orderedJobs\.length-assignedCount/);
+ assert.match(code,/\$\('routeSummary'\)\.textContent=/);
+});
