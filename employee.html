@@ -136,6 +136,8 @@ $('stops').addEventListener('click',async e=>{const b=e.target.closest('button[d
  if(jobError)return status('Could not verify the scheduled job: '+jobError.message,true);
  if(!scheduledJob?.length){await loadRoute();if(employee?.id===workerId&&$('date').value===selectedDate)status('This job was rescheduled or removed. Your route has been refreshed.',true);return}
  if(['cancelled','canceled'].includes(String(scheduledJob[0].status||'').toLowerCase())){await loadRoute();if(employee?.id===workerId&&$('date').value===selectedDate)status('This job has been canceled. Your route has been refreshed.',true);return}
+ // A connection drop or route refresh during validation invalidates this submission.
+ if(!navigator.onLine||loadedRouteDate!==selectedDate||routeRequest!==request)return status('Your route needs to be refreshed before recording work. Reconnect and try again.',true);
  // Confirm that this job was actually displayed on the loaded route before recording activity.
  if(![...$('stops').querySelectorAll('button[data-job]')].some(x=>x.dataset.job===jobId)){await loadRoute();if(employee?.id===workerId&&$('date').value===selectedDate)status('This stop is no longer on your route. Your route has been refreshed.',true);return}
  const {error}=await db.from('job_activity').insert({job_id:jobId,contractor_id:workerId,event_type:eventType});if(employee?.id!==workerId||$('date').value!==selectedDate||routeRequest!==request)return;if(error){if(error.code==='23505'||error.code==='23514'){await loadRoute();if(employee?.id!==workerId||$('date').value!==selectedDate)return;return status('This job activity has already been recorded or the job was completed. Your route has been refreshed.',true)}return status('Could not save activity: '+error.message,true)}await loadRoute();if(employee?.id!==workerId||$('date').value!==selectedDate)return;status('Saved '+eventType+' activity for your job.')}catch(err){if(employee?.id===workerId&&$('date').value===selectedDate&&routeRequest===request)status('Could not save activity: '+(err?.message||'Unexpected error'),true)}finally{activityPending.delete(jobId);buttons.forEach(x=>{if(x.isConnected)x.disabled=false});if(refreshAfterActivity&&!activityPending.size){refreshAfterActivity=false;if(employee&&navigator.onLine)loadRoute()}}});
@@ -152,7 +154,8 @@ document.addEventListener('visibilitychange',()=>{
 let refreshAfterActivity=false;
 window.addEventListener('offline',()=>{
  if(!employee)return;
- // Treat the displayed route as unverified until a successful reconnect reload.
+ // Invalidate in-flight route reads and activity validation as well as the displayed route.
+ routeRequest++;
  loadedRouteDate=null;
  $('printRoute').disabled=true;
  $('routeUpdated').textContent='';
