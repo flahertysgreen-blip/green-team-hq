@@ -413,3 +413,15 @@ test('employee rechecks active assignment before recording job activity',()=>{
  assert.ok(code.indexOf('if(!currentAssignment?.length)',verify)<insert);
  assert.ok(code.indexOf('if(assignmentError)',verify)<insert);
 });
+
+test('employee verifies job still belongs to selected date before logging work',()=>{
+ const begin=employee.indexOf("$('stops').addEventListener('click',async e=>");
+ const end=employee.indexOf("\n$('printRoute').addEventListener",begin);
+ const code=employee.slice(begin,end);
+ const assignment=code.indexOf("db.from('job_assignments').select('status')");
+ const scheduled=code.indexOf("db.from('jobs').select('id').eq('id',jobId).eq('scheduled_date',selectedDate).limit(1)");
+ const insert=code.indexOf("db.from('job_activity').insert(");
+ assert.ok(assignment>=0&&scheduled>assignment&&insert>scheduled);
+ assert.ok(code.indexOf('if(jobError)',scheduled)<insert);
+ assert.ok(code.indexOf('if(!scheduledJob?.length)',scheduled)<insert);
+});
