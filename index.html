@@ -53,7 +53,7 @@ function clearOwnerView(){
  dbAssignments=[];dbContractors=[];assignmentReady=false;assignmentDemo={};
  dispatchWorkerDrafts={};dispatchWorkerDraftSnapshots={};dispatchSelectedJobs=[];dispatchCrewSelection=[];
  crewOrder=[];crewMoved={};crewFilterName='';assignmentFilter='';search='';
- billingNameFilter='';payPeriodEnd='';tab='calendar';
+ billingNameFilter='';payPeriodEnd='';allocationPreview=null;rulesReady=false;tab='calendar';
  displayAuth();
 }
 async function logout(){
@@ -395,8 +395,20 @@ function newServiceChoice(){modal('Schedule service',`<p>Choose the type of serv
 function editJob(id){const j=jobs.find(x=>x.id===id),p=propFor(j),date=j?.scheduled_date||chosen;modal(j?'Edit job':'Schedule a job',`<form class="form" onsubmit="submitJob(event,'${safe(id||'')}')"><label class="wide">Property<select id="route_property" name="property_id" required onchange="routeHint()">${propertyOptions().replace('value="'+(p?.id||'')+'"','value="'+(p?.id||'')+'" selected')}</select></label><div id="route_hint" class="wide card"></div><label class="wide">Service<input name="service_type" required value="${safe(j?.service_type||'Lawn maintenance')}"></label><label>Date<input id="route_date" type="date" name="scheduled_date" required value="${safe(date)}"></label><label>Status<select name="status">${['Available','Offered','Claimed','In progress','Completed','Awaiting scheduling approval'].map(x=>`<option ${j?.status===x?'selected':''}>${x}</option>`).join('')}</select></label><label class="wide">Notes<textarea name="description" rows="4">${safe(j?.description||'')}</textarea></label><button class="primary wide" type="submit">Save to Supabase</button></form><p class="muted">Jobs are saved to your Supabase database. Subcontractor assignment and photo completion are not enabled in this staging version.</p>`);routeHint()}
 async function submitJob(e,id){e.preventDefault();const f=new FormData(e.target),d=String(f.get('scheduled_date'));const out=await saveRow('jobs',{property_id:f.get('property_id'),service_type:String(f.get('service_type')).trim(),scheduled_date:d,status:f.get('status'),description:String(f.get('description')||'')},id||null);if(out){chosen=d;month=d.slice(0,7);render()}}
 // Customer and property pricing is owner-only. The database stores prices separately from customer notes.
+async function readBudgetRows(table,columns){
+ const rows=[];
+ try{
+  for(let offset=0;;offset+=500){
+   const result=await client.from(table).select(columns).order('id',{ascending:true}).range(offset,offset+499);
+   if(result.error||!Array.isArray(result.data))return {data:[],error:result.error||new Error('Missing budget data')};
+   rows.push(...result.data);
+   if(result.data.length<500)return {data:rows,error:null};
+  }
+ }catch(error){return {data:[],error}}
+}
 async function loadPricing(){
-  const {data,error}=await client.from('service_pricing').select('id,customer_id,property_id,customer_price,price_period,labor_budget,labor_period,active');
+  pricingReady=false;pricing=[];
+  const {data,error}=await readBudgetRows('service_pricing','id,customer_id,property_id,customer_price,price_period,labor_budget,labor_period,active');
   pricingReady=!error;
   if(error){pricing=[];console.warn('Pricing setup:',error.message);return}
   pricing=data||[];
@@ -1210,10 +1222,12 @@ function dispatchToggleCrewById(id,checked){
 function renderAssignments(){const list=jobs.filter(j=>j.scheduled_date===assignmentDate&&[j.service_type,nameFor(propFor(j)),propFor(j)?.address].join(' ').toLowerCase().includes(assignmentFilter.toLowerCase()));$('content').innerHTML=`<div class="row"><h2>Assign jobs & subcontractor pay</h2><span class="muted">OWNER TEST · Saves to Supabase (owner only)</span></div><div class="card"><b>Job pay is separate from the customer price.</b><p>Choose one or more subcontractors per job. A saved property-level per-visit labor budget fills in pending pay and splits across the selected crew (before you save). Existing entered or approved pay is preserved; use the saved-budget button to deliberately replace unapproved amounts; customer-wide group budgets still use the Recurring pay preview to avoid double counting. Set a fixed pay amount, or leave it blank as <b>Pay pending</b> for larger jobs. Click Save Assignment to save names and agreed pay to Supabase. This changes real job assignments, but does not send invitations or payments. Review pay before acceptance. Accepted assignments lock pay changes.</p></div>${payReviewNotice(jobs.filter(j=>j.scheduled_date===assignmentDate))}${dispatchDaySummary()}${dispatchCrewWorkload()}${dispatchAreaGroups()}${dispatchQuickPanel()}<div class="tools"><button onclick="assignmentChangeDate(dateAdd(assignmentDate,-1))">‹ Day</button><label>Date <input type="date" value="${assignmentDate}" onchange="assignmentChangeDate(this.value)"></label><button onclick="assignmentChangeDate(dateAdd(assignmentDate,1))">Day ›</button><span>${list.length} jobs</span><button onclick="dispatchRefreshAssignments()">Refresh saved assignments</button></div><div class="card"><div class="list">${list.map(j=>{initializePendingPropertyPay(j.id);const a=assignmentFor(j.id),entries=Object.entries(a.people);const p=propFor(j),propertyBudget=p&&pricingFor(p.customer_id,p.id),hasBudget=propertyBudget?.labor_budget!=null&&propertyBudget.labor_period==='visit';return `<div class="job" style="display:block"><div class="row"><div><b>${safe(j.service_type)}</b><div>${safe(nameFor(propFor(j)))} · ${safe(propFor(j)?.address||'No address')}</div><span class="muted">${safe(j.status||'Available')} · ${safe(j.scheduled_date)}</span></div><label style="min-width:200px">Add subcontractor<select aria-label="Assign subcontractor" onchange="assignmentAdd('${safe(j.id)}',this.value)"><option value="">Select person…</option>${contractorRoster.filter(n=>!a.people[n]).map(n=>`<option value="${safe(n)}">${safe(n)}</option>`).join('')}</select></label></div>${entries.map(([name,item])=>`<div class="row" style="margin-top:10px;padding:10px;background:#f3f6f2;border-radius:8px"><b>${safe(name)}</b><label>Agreed pay ($)<input aria-label="Pay for ${safe(name)}" type="number" min="0" step="0.01" placeholder="Pay pending" style="max-width:160px" value="${item.pay==null?'':item.pay}" onchange="assignmentPay('${safe(j.id)}','${safe(name)}',this.value)"></label><label>Approved <input type="checkbox" style="width:auto" ${item.approved?'checked':''} ${item.pay==null?'disabled':''} onchange="assignmentApprove('${safe(j.id)}','${safe(name)}',this.checked)"></label><button onclick="assignmentRemove('${safe(j.id)}','${safe(name)}')">Remove</button></div>`).join('')||'<p class="muted">No subcontractors assigned in this test.</p>'}${dispatchReplaceControl(j.id)}<div class="tools" style="margin-top:12px">${hasBudget?`<button onclick="useSavedPropertyBudget('${safe(j.id)}')">Use saved $${Number(propertyBudget.labor_budget).toFixed(2)} budget</button>`:''}<button class="primary" onclick="assignmentSave('${safe(j.id)}')">Save Assignment</button><span class="muted" id="assignment-save-status-${safe(j.id)}">Review or save changes</span></div></div>`}).join('')||'<p class="muted">No jobs on this date. Try November 23, 2026.</p>'}</div></div>`}
 
 // Saved recurring labor budgets. Owner-only Supabase table; never exposes customer prices to contractors.
+let rulesReady=false,allocationPending=false;
 async function loadPayRules(){
-  const {data,error}=await client.from('recurring_pay_rules').select('id,customer_id,property_id,labor_budget,active');
+  rulesReady=false;payRules=[];allocationPreview=null;
+  const {data,error}=await readBudgetRows('recurring_pay_rules','id,customer_id,property_id,labor_budget,active');
   if(error){payRules=[];console.warn('Recurring pay setup:',error.message);return}
-  payRules=data||[];
+  payRules=data||[];rulesReady=true;
 }
 function payRuleLabel(r){
   const c=customers.find(x=>x.id===r.customer_id);
@@ -1221,11 +1235,15 @@ function payRuleLabel(r){
   return (c?.name||'Customer')+(p?' · '+(p.address||p.property_name||'Property'):' · All properties');
 }
 function renderPayRules(){
+  if(!rulesReady||!pricingReady){
+   $('content').innerHTML='<div class="card error">Pricing or pay rules did not load. Refresh before editing budgets. <button onclick="reload()">Refresh</button></div>';
+   return;
+  }
   $('content').innerHTML=`<div class="row"><h2>🔒 Saved recurring labor budgets</h2><span class="muted">Owner only · Stored in Supabase</span></div>
   <div class="card"><b>Set it once, reuse it every visit.</b><p>For a customer with multiple stops, save one labor budget for the entire route. Example: Kristy Moore's 17 properties share a <b>$400 total</b> labor budget per service round, regardless of the number of stops. One worker gets $400; two get $200 each. Every property still remains an individual job with its own photos.</p><p class="muted">Budgets are applied only when you choose a date and click Apply. This prevents changing existing approved pay without your knowledge.</p></div>
   <div class="card"><h3>Save a recurring pay rule</h3><form class="form" onsubmit="savePayRule(event)"><label class="wide">Subscription customer<select id="ruleCustomer" required onchange="ruleCustomerChanged()"><option value="">Choose customer…</option>${customers.map(c=>`<option value="${safe(c.id)}">${safe(c.name)}</option>`).join('')}</select></label><label class="wide">Coverage<select id="ruleProperty"><option value="">All properties for this customer (one shared budget)</option></select></label><label>Labor budget per service round ($)<input id="ruleBudget" type="number" min="0" step="0.01" required placeholder="400.00"></label><div style="display:flex;align-items:end"><button class="primary" type="submit">Save recurring pay</button></div></form></div>
   <div class="card"><h3>Saved rules</h3>${payRules.map(r=>`<div class="job"><div><b>${safe(payRuleLabel(r))}</b><div class="muted">${payrollCurrency(Number(r.labor_budget))} per service round · ${r.active?'Active':'Inactive'}</div></div>${String(r.id).startsWith('pricing-')?'<span class="muted">Edit in Customer details</span>':`<button onclick="editPayRule('${safe(r.id)}')">Edit</button>`}</div>`).join('')||'<p class="muted">No rules saved yet. First run the companion SQL setup in Supabase, then save a rule.</p>'}</div>
-  <div class="card"><h3>Apply saved budget to scheduled jobs</h3><p class="muted">First assign the workers to the individual stops under Assign jobs & pay. Then select the service date here. Each worker receives an equal share of the group budget, spread across their assigned stops so payroll does not count the same $400 seventeen times.</p><div class="tools"><label>Service date <input id="ruleDate" type="date" value="${safe(assignmentDate)}"></label><button onclick="previewPayAllocation()">Preview allocation</button></div><div id="payAllocationPreview"></div></div>`;
+  <div class="card"><h3>Apply saved budget to scheduled jobs</h3><p class="muted">First assign the workers to the individual stops under Assign jobs & pay. Then select the service date here. Each worker receives an equal share of the group budget, spread across their assigned stops so payroll does not count the same $400 seventeen times.</p><div class="tools"><label>Service date <input id="ruleDate" onchange="allocationPreview=null;document.getElementById('payAllocationPreview').textContent='Preview the selected date before applying.'" type="date" value="${safe(assignmentDate)}"></label><button onclick="previewPayAllocation()">Preview allocation</button></div><div id="payAllocationPreview"></div></div>`;
 }
 function ruleCustomerChanged(){
   const id=$('ruleCustomer').value;
@@ -1242,48 +1260,79 @@ async function savePayRule(e){
   if(!customer_id||!Number.isFinite(labor_budget)||labor_budget<0)return alert('Choose a customer and valid budget.');
   const existing=payRules.find(r=>r.customer_id===customer_id&&(r.property_id||null)===property_id);
   const payload={customer_id,property_id,labor_budget,active:true};
+  if(!rulesReady||!pricingReady)return alert('Refresh pricing and budgets before saving.');
+  if(existing&&String(existing.id).startsWith('pricing-'))return alert('This budget comes from Customer details. Edit the customer’s labor budget there.');
   const query=existing?client.from('recurring_pay_rules').update(payload).eq('id',existing.id):client.from('recurring_pay_rules').insert(payload);
   const {error}=await query;if(error)return alert('Could not save rule: '+error.message+'\nRun the companion SQL setup if the table is missing.');
-  await loadPayRules();renderPayRules();show('Recurring labor budget saved to Supabase.');
+  await loadPayRules();await loadPricing();renderPayRules();if(rulesReady&&pricingReady)show('Recurring labor budget saved to Supabase.');
 }
 let allocationPreview=null;
 function buildAllocation(date){
   const batches=[],problems=[];
+  if(!assignmentReady||!rulesReady||!pricingReady)return {date,batches,problems:['Refresh crew assignments, pricing and pay rules before splitting a budget.']};
   for(const rule of payRules.filter(r=>r.active)){
-    const eligible=jobs.filter(j=>j.scheduled_date===date&&(!rule.property_id?propFor(j)?.customer_id===rule.customer_id:j.property_id===rule.property_id));
+    const eligible=jobs.filter(j=>j.scheduled_date===date&&!['canceled','cancelled'].includes(String(j.status||'').trim().toLowerCase())&&(!rule.property_id?propFor(j)?.customer_id===rule.customer_id:j.property_id===rule.property_id));
     if(!eligible.length)continue;
     // A property-specific rule overrides the customer's all-properties rule.
     const selected=eligible.filter(j=>rule.property_id||(!payRules.some(other=>other.active&&other.property_id===j.property_id)&&!pricing.some(p=>p.active!==false&&p.property_id===j.property_id&&p.labor_budget!=null&&p.labor_period==='visit')));
     if(!selected.length)continue;
     const assignments=dbAssignments.filter(a=>selected.some(j=>j.id===a.job_id)&&!['declined','cancelled','canceled','rejected'].includes(String(a.status).toLowerCase()));
     if(!assignments.length){problems.push(payRuleLabel(rule)+': no workers assigned');continue}
+    if(selected.some(j=>payrollDone(j))){problems.push(payRuleLabel(rule)+': includes completed jobs. Review pay individually.');continue}
+    if(selected.some(j=>!assignments.some(a=>a.job_id===j.id))){problems.push(payRuleLabel(rule)+': assign a worker to every stop before splitting this budget.');continue}
+    if(assignments.some(a=>a.accepted_at||!['offered','pending'].includes(String(a.status||'').trim().toLowerCase()))){problems.push(payRuleLabel(rule)+': accepted or assigned work is locked. Review the round individually.');continue}
+    if(assignments.some(a=>!dbContractors.some(c=>c.id===a.contractor_id&&c.active!==false))){problems.push(payRuleLabel(rule)+': inactive or missing crew member. Review assignments.');continue}
     if(assignments.some(a=>a.pay_approved)){problems.push(payRuleLabel(rule)+': pay already approved; skipped to protect approved amounts');continue}
-    const workerIds=[...new Set(assignments.map(a=>a.contractor_id))];
+    const workerIds=[...new Set(assignments.map(a=>a.contractor_id))].sort();
     const cents=Math.round(Number(rule.labor_budget)*100),updates=[];
+    if(rule.labor_budget==null||!Number.isSafeInteger(cents)||cents<0||Math.abs(Number(rule.labor_budget)*100-cents)>0.000001){problems.push(payRuleLabel(rule)+': invalid labor budget.');continue}
     workerIds.forEach((workerId,wi)=>{
       const workerCents=Math.floor(cents/workerIds.length)+(wi<cents%workerIds.length?1:0);
       const rows=assignments.filter(a=>a.contractor_id===workerId).sort((a,b)=>a.job_id.localeCompare(b.job_id));
-      rows.forEach((a,i)=>updates.push({id:a.id,contractor_id:workerId,job_id:a.job_id,agreed_pay:(Math.floor(workerCents/rows.length)+(i<workerCents%rows.length?1:0))/100}));
+      rows.forEach((a,i)=>updates.push({id:a.id,contractor_id:workerId,job_id:a.job_id,expected_status:a.status,expected_pay:a.agreed_pay??null,agreed_pay:(Math.floor(workerCents/rows.length)+(i<workerCents%rows.length?1:0))/100}));
     });
     batches.push({rule,stops:selected.length,workerIds,updates,total:cents/100});
   }
   return {date,batches,problems};
 }
 function previewPayAllocation(){
+  if(allocationPending)return;
   const date=$('ruleDate').value;if(!date)return;
   allocationPreview=buildAllocation(date);
   const {batches,problems}=allocationPreview;
-  $('payAllocationPreview').innerHTML=problems.map(x=>`<p class="error">${safe(x)}</p>`).join('')+batches.map(b=>`<div class="card"><b>${safe(payRuleLabel(b.rule))}</b><p>${b.stops} stops · ${b.workerIds.length} worker(s) · <b>${payrollCurrency(b.total)} total</b></p>${b.workerIds.map(id=>{const n=dbContractors.find(c=>c.id===id)?.name||'Worker';const total=b.updates.filter(u=>u.contractor_id===id).reduce((v,u)=>v+Math.round(u.agreed_pay*100),0)/100;return `<div>${safe(n)}: ${payrollCurrency(total)}</div>`}).join('')}</div>`).join('')+(batches.length?'<button class="primary" onclick="applyPayAllocation()">Apply these amounts to assignments</button>':'<p class="muted">No eligible saved budgets for this date. Assign workers and check the date.</p>');
+  $('payAllocationPreview').innerHTML=problems.map(x=>`<p class="error">${safe(x)}</p>`).join('')+batches.map(b=>`<div class="card"><b>${safe(payRuleLabel(b.rule))}</b><p>${b.stops} stops · ${b.workerIds.length} worker(s) · <b>${payrollCurrency(b.total)} total</b></p>${b.workerIds.map(id=>{const n=dbContractors.find(c=>c.id===id)?.name||'Worker';const total=b.updates.filter(u=>u.contractor_id===id).reduce((v,u)=>v+Math.round(u.agreed_pay*100),0)/100;return `<div>${safe(n)}: ${payrollCurrency(total)}</div>`}).join('')}</div>`).join('')+(batches.length?'<button class="primary" onclick="applyPayAllocation()">Save proposed pay for eligible rounds</button>':'<p class="muted">No eligible saved budgets for this date. Assign workers and check the date.</p>');
+}
+function payBatchPayload(preview){
+ return preview.batches.map(({rule,total,updates})=>{
+  const fromPricing=String(rule.id).startsWith('pricing-');
+  return {source:fromPricing?'pricing':'rule',source_id:fromPricing?rule.id.slice(8):rule.id,budget:total,updates};
+ });
 }
 async function applyPayAllocation(){
-  if(!allocationPreview)return;
-  const fresh=buildAllocation(allocationPreview.date);
-  if(JSON.stringify(fresh)!==JSON.stringify(allocationPreview))return alert('Assignments or budgets changed. Preview again.');
-  if(!confirm('Update the agreed pay on '+fresh.batches.reduce((n,b)=>n+b.updates.length,0)+' assignment rows? This will not send payments.'))return;
-  const updates=fresh.batches.flatMap(b=>b.updates);
-  if(new Set(updates.map(x=>x.id)).size!==updates.length)return alert('Overlapping rules detected. Fix overlapping rules before applying.');
-  for(const u of updates){const {error}=await client.from('job_assignments').update({agreed_pay:u.agreed_pay,pay_approved:false}).eq('id',u.id);if(error){alert('Stopped: '+error.message+'; some assignments may already have changed. Refresh and review.');return}}
-  await loadRealAssignments();allocationPreview=null;renderPayRules();show('Saved recurring pay applied to '+updates.length+' assignment rows.');
+ if(allocationPending||!allocationPreview||!ownerVerified)return;
+ const date=$('ruleDate').value;
+ if(date!==allocationPreview.date)return alert('The date changed. Preview this round again.');
+ const fresh=buildAllocation(date);
+ if(!fresh.batches.length||JSON.stringify(fresh)!==JSON.stringify(allocationPreview))return alert('Assignments or budgets changed. Preview again.');
+ const updates=fresh.batches.flatMap(b=>b.updates);
+ if(new Set(updates.map(x=>x.id)).size!==updates.length)return alert('Overlapping rules detected. Fix overlapping rules before applying.');
+ const replacing=updates.filter(u=>u.expected_pay!=null&&Number(u.expected_pay)!==u.agreed_pay).length;
+ const skipped=fresh.problems.length;
+ if(!confirm('Save proposed pay on '+updates.length+' assignment(s) for '+date+'? '+replacing+' existing amounts will change. '+skipped+' budget(s) skipped. This does not approve or send payments.'))return;
+ const epoch=ownerEpoch;
+ allocationPending=true;
+ try{
+  const result=await client.rpc('green_team_owner_apply_pay_batch',{p_day:date,p_batches:payBatchPayload(fresh)});
+  if(epoch!==ownerEpoch)return;
+  allocationPreview=null;
+  const refreshed=await reload();
+  if(epoch!==ownerEpoch)return;
+  if(result.error)return show('Could not verify the split. '+result.error.message+' Refresh and preview again.',true);
+  if(!refreshed||Number(result.data)!==updates.length)return show('Refresh and verify saved pay before making any further changes.',true);
+  show('Proposed pay saved for '+updates.length+' assignment(s) on '+date+'. Review before approval.');
+ }catch{
+  if(epoch===ownerEpoch){allocationPreview=null;show('Unable to confirm the save. Refresh and check pay before retrying.',true)}
+ }finally{allocationPending=false}
 }
 
 
