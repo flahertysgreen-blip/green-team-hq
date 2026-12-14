@@ -271,3 +271,15 @@ test('owner pay metadata is paginated and incomplete joins block assignment read
  assert.match(load,/a\.data\.some\(row=>!payById\.has\(row\.id\)\)/);
  assert.match(load,/Owner assignment pay is incomplete/);
 });
+
+test('employee portal paginates worker assignments without dropping older routes',()=>{
+ const begin=employee.indexOf('async function readWorkerAssignments(');
+ const end=employee.indexOf('\n let assignmentResult=',begin);
+ const code=employee.slice(begin,end);
+ assert.ok(begin>=0&&end>begin);
+ assert.match(code,/for\(let offset=0;;offset\+=500\)/);
+ assert.match(code,/\.eq\('contractor_id',workerId\)\.order\('id',\{ascending:true\}\)\.range\(offset,offset\+499\)/);
+ assert.match(code,/if\(page\.error\)return \{data:\[\],error:page\.error\}/);
+ assert.match(employee,/readWorkerAssignments\('job_id,status,route_stop_order'\)/);
+ assert.match(employee,/readWorkerAssignments\('job_id,status'\)/);
+});
