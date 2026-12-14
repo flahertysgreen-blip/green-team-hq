@@ -1003,3 +1003,29 @@ test('employee reset prevents double sends and reports an email rate limit',asyn
  assert.equal(calls,1);assert.match(notice,/No reset email was sent/);
  assert.equal(button.disabled,true);release();assert.equal(button.disabled,false);
 });
+
+test('Thursday closes Friday through Thursday and Friday displays the closed week',()=>{
+ const ctx=vm.createContext({payPeriodEnd:'',renderPayroll(){},alert(){}});
+ for(const pattern of [/const dateAdd=.*$/m,/function dayOfDate.*$/m,/function payrollPayday.*$/m,/function payrollPeriodForPayday.*$/m,/function payrollChangeClose[^]*?\n}/]){
+  vm.runInContext(owner.match(pattern)[0],ctx);
+ }
+ for(const [date,payday] of [['2026-12-14','2026-12-18'],['2026-12-17','2026-12-18'],['2026-12-18','2026-12-18'],['2026-12-19','2026-12-25']]){
+  ctx.payPeriodEnd='';ctx.today=()=>date;assert.equal(ctx.payrollPayday(),payday);
+ }
+ ctx.payrollChangeClose('2026-12-31');
+ assert.equal(ctx.payrollPayday(),'2027-01-01');
+ assert.deepEqual({...ctx.payrollPeriodForPayday(ctx.payrollPayday())},{start:'2026-12-25',end:'2026-12-31'});
+ ctx.payrollChangeClose('2027-01-01');assert.equal(ctx.payPeriodEnd,'2026-12-31');
+});
+test('Thursday review separates locked unpaid assignments from editable offers',()=>{
+ const ctx=vm.createContext({assignmentReady:true,dbContractors:[],safe:String,payrollCurrency:String,propFor:j=>j,nameFor:()=> 'Yard',
+ dbAssignments:[{job_id:1,contractor_id:'lockedWorker',status:'Accepted',agreed_pay:25,pay_approved:false},
+ {job_id:1,contractor_id:'pendingWorker',status:'Offered'},
+ {job_id:1,contractor_id:'paidWorker',agreed_pay:50,pay_approved:true},
+ {job_id:2,contractor_id:'otherWeek'}]});
+ vm.runInContext(owner.slice(owner.indexOf('function payReviewNotice('),owner.indexOf('</script>',owner.indexOf('function payReviewNotice('))),ctx);
+ const notice=ctx.payReviewNotice([{id:1,service_type:'Mow'}]);
+ assert.match(notice,/lockedWorker.*25 awaiting approval.*Locked/);
+ assert.match(notice,/pendingWorker.*Amount missing.*Review offer/);
+ assert.doesNotMatch(notice,/paidWorker|otherWeek/);
+});
