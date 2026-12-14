@@ -210,8 +210,8 @@ test('uncertain RPC outcome disables route edits until assignments refresh',()=>
 
 test('owner loads every assignment page and retains missing-column fallback',()=>{
  const begin=owner.indexOf('async function loadRealAssignments()');
- const end=owner.indexOf('async function ',begin+10);
- const load=owner.slice(begin,end);
+ const end=owner.indexOf('\nasync function ',begin+10);
+ const load=owner.slice(begin,end<0?undefined:end);
  assert.match(load,/for\(let offset=0;;offset\+=500\)/);
  assert.match(load,/\.order\('id',\{ascending:true\}\)\.range\(offset,offset\+499\)/);
  assert.match(load,/if\(\(page\.data\|\|\[\]\)\.length<500\)break/);
