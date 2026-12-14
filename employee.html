@@ -37,9 +37,21 @@ async function loadRoute(){
  loadedRouteDate=null;$('printRoute').disabled=true;$('printedDate').textContent='';$('routeSummary').textContent='';
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return status('Choose a valid date.',true);
  status('Loading your route…');$('stops').textContent='';
- let assignmentResult=await db.from('job_assignments').select('job_id,status,route_stop_order').eq('contractor_id',employee.id);
+ // Fetch every assignment, not just the first API page. A worker with
+ // years of recurring history must still see today's route.
+ async function readWorkerAssignments(columns){
+  const rows=[];
+  for(let offset=0;;offset+=500){
+   const page=await db.from('job_assignments').select(columns).eq('contractor_id',workerId).order('id',{ascending:true}).range(offset,offset+499);
+   if(page.error)return {data:[],error:page.error};
+   rows.push(...(page.data||[]));
+   if((page.data||[]).length<500)break;
+  }
+  return {data:rows,error:null};
+ }
+ let assignmentResult=await readWorkerAssignments('job_id,status,route_stop_order');
  if(assignmentResult.error&&['42703','PGRST204'].includes(String(assignmentResult.error.code||''))&&/route_stop_order/i.test(assignmentResult.error.message||'')){
-  assignmentResult=await db.from('job_assignments').select('job_id,status').eq('contractor_id',employee.id);
+  assignmentResult=await readWorkerAssignments('job_id,status');
  }
  const {data:assignments,error:aError}=assignmentResult;
  if(request!==routeRequest||employee?.id!==workerId)return;
