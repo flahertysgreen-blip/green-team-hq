@@ -1295,3 +1295,20 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
  const output=execFileSync(chrome,['--headless','--disable-background-networking','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile','--virtual-time-budget=2000','--dump-dom',require('node:url').pathToFileURL(file).href],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']});
  assert.equal(output.match(/<body[^>]*>(RESULT [^<]*)/)?.[1],'RESULT verified');
 });
+
+test('launch checklist requires every active crew login and excludes closed or declined work',()=>{
+ const ctx=vm.createContext({assignmentReady:true,
+  dbContractors:[{id:'a',user_id:'u1',active:true},{id:'b',active:true}],
+  dbAssignments:[{job_id:'j',contractor_id:'a',status:'Accepted'},{job_id:'j',contractor_id:'b',status:'Offered'}],
+  jobs:[{scheduled_date:'2026-12-14'},{scheduled_date:'2026-12-27'},{scheduled_date:'2026-12-28'},
+   {scheduled_date:'2026-12-21',status:'Canceled'},{scheduled_date:'2026-12-17',finished_at:'done'}],
+  today:()=> '2026-12-14',dateAdd:(_,n)=>'2026-12-'+(14+n),payrollDone:j=>!!j.finished_at});
+ vm.runInContext(owner.slice(owner.indexOf('function launchCrewState('),owner.indexOf('function launchReadinessMetrics(')),ctx);
+ assert.equal(ctx.launchWindowJobs().length,2);
+ assert.equal(ctx.launchCrewState('j'),'unlinked');
+ ctx.dbContractors[1].user_id='u2';assert.equal(ctx.launchCrewState('j'),'offered');
+ ctx.dbAssignments[1].status='Assigned';assert.equal(ctx.launchCrewState('j'),'accepted');
+ ctx.dbContractors[0].active=false;assert.equal(ctx.launchCrewState('j'),'unlinked');
+ ctx.dbAssignments.forEach(a=>a.status='Declined');assert.equal(ctx.launchCrewState('j'),'unassigned');
+ ctx.assignmentReady=false;assert.equal(ctx.launchCrewState('j'),'unavailable');
+});
