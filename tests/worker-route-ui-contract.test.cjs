@@ -688,3 +688,12 @@ test('owner activity loading handles thrown network failures without retaining s
  assert.match(code,/if\(request!==crewActivityRequest\)return;\s*crewActivity=\[\];show\('Crew activity could not be loaded:/);
  assert.match(code,/err\?\.message\|\|'Network error'/);
 });
+
+
+test('manual crew refresh reports failure instead of silently showing stale progress',()=>{
+ const start=owner.indexOf('async function crewRefreshActivity(){');
+ const end=owner.indexOf('function crewActivityForJob(',start);
+ const code=owner.slice(start,end);
+ assert.match(code,/if\(crewActivityReady\)show\('Crew activity refreshed\.'\);else show\('Crew activity could not be refreshed/);
+ assert.ok(code.indexOf('renderCrew()')<code.indexOf('if(crewActivityReady)show('));
+});
