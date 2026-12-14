@@ -12,14 +12,14 @@ const initialRecoveryLink=new URLSearchParams(window.location.hash.slice(1)).get
 let incomingRecoveryToken=initialRecoveryLink?new URLSearchParams(window.location.hash.slice(1)).get('access_token'):null;
 const client=window.supabase?.createClient(URL_SUPA,PUBLIC_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const today=()=>{const d=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());return /^\d{4}-\d{2}-\d{2}$/.test(d)?d:new Date().toISOString().slice(0,10)};
-let recoveringPassword=false;
+let recoveringPassword=false,ownerVerified=false,ownerEpoch=0;
 let billingInvoices=[],billingLoaded=false;let session=null,customers=[],properties=[],jobs=[],recurring=[],payRules=[],pricing=[],pricingReady=false,tab='calendar',month=today().slice(0,7),chosen=today(),search='',crewDay=today(),crewMoved={},crewOrder=[];
 const $=id=>document.getElementById(id),safe=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const dateAdd=(s,days)=>{let d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10)};
 const show=(m,bad=false)=>{$('message').innerHTML=m?`<div class="${bad?'error':'ok'}">${safe(m)}</div>`:''};
 const dbError=e=>{console.error(e);show(e?.message||'Database request failed',true)};
-function displayAuth(){const logged=!!session&&!recoveringPassword;$('login').classList.toggle('hidden',logged||recoveringPassword);$('passwordReset').classList.toggle('hidden',!recoveringPassword);$('workspace').classList.toggle('hidden',!logged);$('logout').classList.toggle('hidden',!logged);$('who').textContent=logged?'Owner: '+session.user.email:''}
+function displayAuth(){const logged=!!session&&ownerVerified&&!recoveringPassword;$('login').classList.toggle('hidden',logged||recoveringPassword);$('passwordReset').classList.toggle('hidden',!recoveringPassword);$('workspace').classList.toggle('hidden',!logged);$('logout').classList.toggle('hidden',!logged);$('who').textContent=logged?'Owner: '+session.user.email:''}
 async function requestPasswordReset(){
  if(!client)return show('Supabase library could not load.',true);
  const button=$('sendReset'),email=$('email').value.trim();
@@ -42,9 +42,50 @@ async function requestPasswordReset(){
 async function saveRecoveredPassword(e){e.preventDefault();const password=$('newPassword').value,confirmation=$('confirmPassword').value;if(password!==confirmation)return show('Passwords do not match.',true);if(password.length<12)return show('Use at least 12 characters.',true);const {error}=await client.auth.updateUser({password});if(error)return dbError(error);$('newPassword').value='';$('confirmPassword').value='';recoveringPassword=false;displayAuth();show('Password updated. Your owner dashboard is loading.');if(session)await enter();else show('Password updated. Sign in with your new password.')}
 
 async function login(e){e.preventDefault();if(!client)return show('Supabase library could not load. Check internet access.',true);show('Signing in…');const {data,error}=await client.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});$('password').value='';if(error)return dbError(error);session=data.session;await enter()}
-async function logout(){billingPaymentDrafts=[];billingConfirmed={};billingReceiptDraftText='';await client.auth.signOut();session=null;customers=[];properties=[];jobs=[];recurring=[];payRules=[];displayAuth();show('Signed out')}
-async function enter(){displayAuth();if(!session)return;const {data,error}=await client.from('owner_accounts').select('user_id').eq('user_id',session.user.id).maybeSingle();if(error||!data){await client.auth.signOut();session=null;displayAuth();return show(error?'Owner access could not be verified: '+error.message:'This account is not authorized as the owner.',true)}show('Owner access verified. Loading records…');await reload()}
+function clearOwnerView(){
+ ownerEpoch++;ownerVerified=false;recoveringPassword=false;session=null;
+ closeModal();$('content').textContent='';
+ $('password').value='';$('newPassword').value='';$('confirmPassword').value='';
+ customers=[];properties=[];jobs=[];recurring=[];payRules=[];pricing=[];pricingReady=false;
+ billingPaymentDrafts=[];billingConfirmed={};billingReceiptDraftText='';
+ billingInvoices=[];billingLoaded=false;invoiceRequest++;
+ crewActivity=[];crewActivityReady=false;crewActivityRequest++;crewActivityLoadedAt=null;
+ dbAssignments=[];dbContractors=[];assignmentReady=false;assignmentDemo={};
+ dispatchWorkerDrafts={};dispatchWorkerDraftSnapshots={};dispatchSelectedJobs=[];dispatchCrewSelection=[];
+ crewOrder=[];crewMoved={};crewFilterName='';assignmentFilter='';search='';
+ billingNameFilter='';payPeriodEnd='';tab='calendar';
+ displayAuth();
+}
+async function logout(){
+ clearOwnerView();
+ try{
+  const {error}=await client.auth.signOut();
+  if(error)return show('Dashboard hidden. Sign-out could not be confirmed. Reconnect and try again.',true);
+  show('Signed out');
+ }catch{show('Dashboard hidden. Sign-out could not be confirmed. Reconnect and try again.',true)}
+}
+async function enter(){
+ const attempt=++ownerEpoch;
+ ownerVerified=false;displayAuth();
+ if(!session)return;
+ const uid=session.user.id;
+ show('Verifying owner access…');
+ try{
+  const {data,error}=await client.from('owner_accounts').select('user_id').eq('user_id',uid).maybeSingle();
+  if(attempt!==ownerEpoch||session?.user?.id!==uid)return;
+  if(error||data?.user_id!==uid){
+   clearOwnerView();
+   return show(error?'Owner access could not be verified. Check your connection and sign in again.':'This account does not have owner access. Use the employee page for your route.',true);
+  }
+  ownerVerified=true;displayAuth();show('Owner access verified. Loading records…');await reload();
+ }catch{
+  if(attempt!==ownerEpoch)return;
+  clearOwnerView();show('Unable to load your dashboard. Check your connection and sign in again.',true);
+ }
+}
 async function reload(){
+ const epoch=ownerEpoch;
+ if(!ownerVerified||!session)return false;
  // Every owner dashboard collection must be complete; default API row caps
  // otherwise hide customers, properties, recurring plans, or scheduled jobs.
  async function readAllRows(table,columns,sortColumn,sortOptions){
@@ -63,7 +104,13 @@ async function reload(){
   readAllRows('jobs','id,property_id,service_type,description,status,scheduled_date,window_start,window_end,started_at,finished_at,route_stop_order','scheduled_date',{ascending:true,nullsFirst:false}),
   readAllRows('recurring_services','id,property_id,service_type,frequency,next_service_date,active','next_service_date',{ascending:true,nullsFirst:false})
  ]);
- const err=queries.find(q=>q.error);if(err){dbError(err.error);return false;}[customers,properties,jobs,recurring]=queries.map(q=>q.data||[]);const assignmentsLoaded=await loadRealAssignments();await loadCrewActivity();await loadPayRules();await loadPricing();await loadBilling();show(assignmentsLoaded?'Connected to Supabase. '+jobs.length+' jobs loaded.':'Jobs loaded, but crew assignments or owner pay access failed. Check the error and retry before scheduling or approving pay.',!assignmentsLoaded);render();return assignmentsLoaded}
+ if(epoch!==ownerEpoch)return false;
+ const err=queries.find(q=>q.error);if(err){dbError(err.error);return false;}[customers,properties,jobs,recurring]=queries.map(q=>q.data||[]);const assignmentsLoaded=await loadRealAssignments();
+ if(epoch!==ownerEpoch)return false;
+ for(const load of [loadCrewActivity,loadPayRules,loadPricing,loadBilling]){
+  await load();if(epoch!==ownerEpoch)return false;
+ }
+ show(assignmentsLoaded?'Connected to Supabase. '+jobs.length+' jobs loaded.':'Jobs loaded, but crew assignments or owner pay access failed. Check the error and retry before scheduling or approving pay.',!assignmentsLoaded);render();return assignmentsLoaded}
 function nameFor(p){return customers.find(c=>c.id===p?.customer_id)?.name||'Unknown customer'}
 function propFor(j){return properties.find(p=>p.id===j.property_id)}
 function customerOptions(){return customers.map(c=>`<option value="${safe(c.id)}">${safe(c.name)}</option>`).join('')}
@@ -94,7 +141,7 @@ function renderLaunchReadiness(){
  const m=launchReadinessMetrics();
  $('content').innerHTML=`<h2>☘ Owner operations pilot · readiness</h2><div class="card"><b>Read-only checklist</b><p class="muted">These counts reflect currently loaded Supabase records. They are not proof of employee access or complete Lawn Buddy migration. No records are changed here.</p><table><tr><th>Record check</th><th>Current</th></tr><tr><td>Customers loaded</td><td>${m.customers}</td></tr><tr><td>Properties loaded</td><td>${m.properties}</td></tr><tr><td>Jobs loaded (all pages)</td><td>${m.jobs}</td></tr><tr><td>Jobs in next 14 days</td><td>${m.upcoming}</td></tr><tr><td>Properties without valid customer</td><td>${m.missingProperties}</td></tr><tr><td>Jobs without valid property</td><td>${m.missingJobProperties}</td></tr><tr><td>Jobs without a date</td><td>${m.unscheduledJobs}</td></tr><tr><td>Properties missing street address</td><td>${m.missingAddresses}</td></tr><tr><td>Upcoming jobs without crew assignment</td><td>${m.upcomingUnassigned}</td></tr><tr><td>Upcoming jobs awaiting worker acceptance</td><td>${m.upcomingOffered}</td></tr><tr><td>Upcoming jobs without street address</td><td>${m.upcomingMissingAddress}</td></tr></table></div><div class="card"><b>Upcoming jobs needing attention</b><p class="muted">Read-only list of upcoming work without an accepted crew assignment or street address (first 20 shown).</p><div class="list">${launchReadinessIssues().slice(0,20).map(j=>`<div class="job"><div><b>${safe(j.scheduled_date)} · ${safe(nameFor(propFor(j)))}</b><div>${safe(j.service_type)}</div><small>${launchCrewState(j.id)==='unassigned'?'Crew not assigned. ':launchCrewState(j.id)==='offered'?'Waiting for worker acceptance. ':''}${!String(propFor(j)?.address||'').trim()?'Street address missing.':''}</small></div><button onclick="chosen='${safe(j.scheduled_date)}';month=chosen.slice(0,7);tab='calendar';render()">View day</button></div>`).join('')||'<p class="muted">No missing crew or address issues found in the loaded upcoming jobs.</p>'}</div></div><div class="card"><b>Before using HQ for daily scheduling</b><p>Compare upcoming jobs and property addresses with Lawn Buddy, test adding and rescheduling a non-customer test job, and verify crew assignments. The employee portal is available for staging tests, but worker sign-in and offer acceptance must be verified before launch. Never share owner credentials with crew.</p><p><b>Billing stays in Lawn Buddy.</b> No automatic texts, card charges, or invoices are activated by this page.</p><button onclick="tab='assignments';render()">Review crew assignments</button> <button onclick="tab='customers';render()">Review addresses</button> <button onclick="reload()">Refresh Supabase counts</button> <button onclick="tab='calendar';render()">Open calendar</button></div>`;
 }
-function render(){if(tab==='launch'){renderLaunchReadiness();return;}$('tabLaunch').classList.remove('active');['Calendar','Customers','Recurring','Crew','Assignments','PayRules','Payroll','Billing'].forEach(k=>$('tab'+k).classList.toggle('active',tab===k.toLowerCase()));if(tab==='calendar')renderCalendar();if(tab==='customers')renderCustomers();if(tab==='recurring')renderRecurring();if(tab==='crew')renderCrew();if(tab==='payroll')renderPayroll();if(tab==='payrules')renderPayRules();if(tab==='assignments')renderAssignments();if(tab==='billing')renderBilling()}
+function render(){if(!ownerVerified)return;if(tab==='launch'){renderLaunchReadiness();return;}$('tabLaunch').classList.remove('active');['Calendar','Customers','Recurring','Crew','Assignments','PayRules','Payroll','Billing'].forEach(k=>$('tab'+k).classList.toggle('active',tab===k.toLowerCase()));if(tab==='calendar')renderCalendar();if(tab==='customers')renderCustomers();if(tab==='recurring')renderRecurring();if(tab==='crew')renderCrew();if(tab==='payroll')renderPayroll();if(tab==='payrules')renderPayRules();if(tab==='assignments')renderAssignments();if(tab==='billing')renderBilling()}
 function moveMonth(n){const [y,m]=month.split('-').map(Number);const d=new Date(y,m-1+n,1);month=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');chosen=month+'-01';render()}
 function pickDay(d){chosen=d;render()}
 
@@ -341,7 +388,7 @@ function crewMapRoute(){
 function renderCrew(){const list=crewOrdered(),original=jobs.filter(j=>j.scheduled_date===crewDay).length;const start=dateAdd(crewDay,-((dayOfDate(crewDay)+6)%7));const days=Array.from({length:7},(_,i)=>dateAdd(start,i));$('content').innerHTML=`<div class="row"><h2>Subcontractor calendar · owner preview</h2><span class="muted">Owner preview · Stop order can be saved</span></div><div class="card"><b>How crew access will work</b><p>Each subcontractor will see only jobs offered or assigned to them. The separate employee.html portal now supports individual sign-in and job activity logging; employee account linking and live access still require testing. Financial data is not shown here.</p><p class="muted">Move jobs in preview to test the experience. Stop order can now be saved to Supabase from All jobs using the Save stop order button. Filtered crew views remain previews so one worker cannot overwrite the shared route order. Date changes are previews until you click Save date on that job. Saved moves update Supabase without changing future recurring visits. Recurring schedules remain unchanged.</p></div><div class="tools"><button onclick="crewSelectDay(dateAdd(crewDay,-7))">‹ Week</button>${days.map(d=>`<button class="${d===crewDay?'primary':''}" onclick="crewSelectDay('${d}')">${new Date(d+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',day:'numeric'})}<br><small>${jobs.filter(j=>crewDate(j)===d&&(!crewFilterName||Object.prototype.hasOwnProperty.call(assignmentDemo[j.id]?.people||{},crewFilterName))).length} jobs</small></button>`).join('')}<button onclick="crewSelectDay(dateAdd(crewDay,7))">Week ›</button><button onclick="crewGoToday()">Today</button><button onclick="dispatchOpenDay(crewDay)">Assign crew for this day</button><button onclick="crewDiscardPreview()">Discard unsaved changes</button></div><div class="row"><h2>${new Date(crewDay+'T12:00:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</h2><input aria-label="Choose date" type="date" style="max-width:210px" value="${crewDay}" onchange="crewSelectDay(this.value)"></div><div class="tools"><label style="min-width:180px">View crew route<select aria-label="Filter crew route" onchange="crewSelectFilter(this.value)"><option value="">All jobs</option>${crewFilterOptions().map(n=>`<option value="${safe(n)}" ${crewFilterName===n?'selected':''}>${safe(n)}</option>`).join('')}</select></label><button class="primary" onclick="crewOptimize()">Group stops by ZIP / city</button><button onclick="crewSaveOrder()">Save stop order to Supabase</button><button onclick="crewCopyRoute()">Copy route (no pay details)</button><button onclick="crewExportCsv()">Download route CSV (no pay)</button><button onclick="crewMapRoute()">Open route in Google Maps ↗</button><span class="muted">${list.length} jobs · ${original} originally scheduled</span></div><div class="tools">${crewRouteBatches().map((group,i)=>`<button onclick="crewOpenMapBatch(${i})">Map group ${i+1} · stops ${i*10+1}–${i*10+group.length}</button>`).join('')}</div><div class="tools"><label style="max-width:230px">Estimated minutes per stop<input type="number" min="5" max="240" step="5" value="${crewMinutesPerStop}" onchange="crewSetMinutesPerStop(this.value)"></label><label style="max-width:230px">Estimated drive minutes between stops<input type="number" min="0" max="180" step="5" value="${crewMinutesBetweenStops}" onchange="crewSetMinutesBetweenStops(this.value)"></label><span class="muted">Total planning estimate: ${crewWorkloadSummary().hours}h ${crewWorkloadSummary().remaining}m · ${crewWorkloadSummary().onsiteMinutes} min on-site + ${crewWorkloadSummary().drivingMinutes} min between stops (${crewWorkloadSummary().stops} stops). Drive time is a manual assumption, not Google Maps traffic data; travel to first and from last stop is excluded.</span></div>${crewAccessReadiness()}${crewActivityPanel()}<div class="card"><b>Daily crew workload comparison · planning only</b><p class="muted">Based on each worker's saved assignments for this date, with the same manual per-stop and driving assumptions above. Compares against an 8-hour planning day; it does not measure actual work hours, availability, or traffic. Jobs assigned to multiple workers count toward each person's workload.</p><table><tr><th>Crew</th><th>Stops</th><th>Estimated hours</th><th>8-hour capacity</th></tr>${crewDailyLoadComparison().map(c=>`<tr><td>${safe(c.name)}</td><td>${c.stops}</td><td>${Math.floor(c.minutes/60)}h ${c.minutes%60}m</td><td>${c.over?'Over by '+Math.floor((c.minutes-480)/60)+'h '+(c.minutes-480)%60+'m':Math.floor(c.remaining/60)+'h '+c.remaining%60+'m remaining'}</td></tr>`).join('')}</table></div><p class="muted">For routes over 10 stops, open each numbered map group in sequence. Groups follow the current stop order and do not optimize driving time. Each group is a separate Google Maps route.</p><p class="muted">Crew filter uses saved assignments. Unassigned jobs appear under All jobs. Filtering and stop order are owner-only previews; nothing is sent to employees.</p><p class="muted">ZIP grouping is an initial route suggestion, not a road-time optimizer. Google Maps lets you review actual driving directions. Automated road-time optimization will come later.</p><div class="card"><div class="list">${list.map((j,i)=>`<div class="job"><div style="flex:1;min-width:180px"><b>${i+1}. ${safe(j.service_type)}</b><div>${safe(crewAddress(j)||'Missing property address')}</div><span class="muted">${safe(j.status||'Available')}</span>${jobCrewBadge(j.id)}<div>${crewJobProgress(j.id)}</div></div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><button aria-label="Move stop up" onclick="crewMoveOrder('${safe(j.id)}',-1)" ${i===0?'disabled':''}>↑</button><button aria-label="Move stop down" onclick="crewMoveOrder('${safe(j.id)}',1)" ${i===list.length-1?'disabled':''}>↓</button><label class="muted">Move to date <input aria-label="Move job to date" type="date" style="width:160px" value="${safe(crewDate(j))}" onchange="crewChangeDay('${safe(j.id)}',this.value)"></label>${crewDate(j)!==j.scheduled_date?`<button class="primary" onclick="crewSaveDate('${safe(j.id)}')">Save date</button>`:''}</div></div>`).join('')||'<p class="muted">No jobs on this date. Choose a different day or week to preview a route.</p>'}</div></div><div class="card"><b>Next development step</b><p>Finish employee account linking, verify row-level access with real test accounts, and add owner notifications. We will not enable crew logins until database row-level security has been tested.</p></div>`}
 
 function renderRecurring(){$('content').innerHTML=`<div class="row"><h2>Recurring mowing schedules</h2><button class="primary" onclick="editRecurring()">+ New recurring schedule</button></div><div class="card"><b>Default: biweekly year-round</b><p>New recurring schedules start every 2 weeks throughout the year. Seasonal, weekly, and monthly frequencies remain optional for individual properties.</p><p class="muted">Schedules do not create jobs automatically. Use Preview / Generate to inspect dates and avoid duplicates before adding visits. Existing jobs are never moved or erased by a frequency change.</p></div><div class="card"><table><tr><th>Property</th><th>Service</th><th>Frequency</th><th>Next visit</th><th></th></tr>${recurring.map(r=>`<tr><td>${safe(nameFor(properties.find(p=>p.id===r.property_id)))}<div class="muted">${safe(properties.find(p=>p.id===r.property_id)?.address||'')}</div></td><td>${safe(r.service_type)}</td><td>${safe(r.frequency)}</td><td>${safe(r.next_service_date||'Not set')}</td><td><button onclick="editRecurring('${safe(r.id)}')">Edit</button> <button onclick="previewRecurring('${safe(r.id)}')">Preview visits</button></td></tr>`).join('')}</table>${recurring.length?'':'<p class="muted">No recurring schedules have been imported yet. Your 100 existing jobs are already on the calendar.</p>'}</div>`}
-function modal(title,body){$('modal').innerHTML=`<div class="overlay" onclick="if(event.target===this)closeModal()"><div class="drawer"><div class="row"><h2>${safe(title)}</h2><button onclick="closeModal()">✕ Close</button></div>${body}</div></div>`}
+function modal(title,body){if(!ownerVerified)return;$('modal').innerHTML=`<div class="overlay" onclick="if(event.target===this)closeModal()"><div class="drawer"><div class="row"><h2>${safe(title)}</h2><button onclick="closeModal()">✕ Close</button></div>${body}</div></div>`}
 function closeModal(){$('modal').innerHTML=''}
 async function saveRow(table,payload,id){const query=id?client.from(table).update(payload).eq('id',id).select('id').single():client.from(table).insert(payload).select('id').single();const {data,error}=await query;if(error){dbError(error);return null}closeModal();await reload();return data}
 function newServiceChoice(){modal('Schedule service',`<p>Choose the type of service to schedule.</p><div class="tools"><button class="primary" onclick="editJob()">One-time cut / job</button><button onclick="editRecurring()">Recurring service</button></div><p class="muted">Choose a property in the next screen to see route-day suggestions.</p>`)}
@@ -468,7 +515,11 @@ async function startOwnerAuth(){
  const recoveryLink=initialRecoveryLink;
  let verified=false;
  client.auth.onAuthStateChange((event,newSession)=>{
+  if(event==='SIGNED_OUT'||(event==='SIGNED_IN'&&session&&newSession?.user?.id!==session.user?.id)){
+   clearOwnerView();show('Your session changed. Sign in again for owner access.');return;
+  }
   if(event==='PASSWORD_RECOVERY'&&newSession&&!callbackError){
+   if(session)clearOwnerView();
    verified=true;recoveringPassword=true;session=newSession;
    displayAuth();show('Reset link verified. Enter a new password below.');
   }
