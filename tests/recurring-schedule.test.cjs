@@ -11,3 +11,15 @@ test('new recurring schedules default to year-round biweekly without changing sa
  assert.match(source,/\['biweekly','Biweekly year-round'\]/);
  assert.match(source,/Default: biweekly year-round/);
 });
+
+test('recurring generation rechecks existing jobs after owner confirms',()=>{
+ const start=source.indexOf('async function generateRecurring(');
+ const end=source.indexOf('\n(async()=>',start);
+ assert.ok(start>=0&&end>start);
+ const body=source.slice(start,end);
+ assert.match(body,/if\(!confirm\(/);
+ assert.match(body,/const \{data:existing,error:checkError\}=await client\.from\('jobs'\)/);
+ assert.match(body,/const freshMissing=missing\.filter/);
+ assert.match(body,/insert\(freshMissing\.map/);
+ assert.match(body,/if\(!freshMissing\.length\)/);
+});
