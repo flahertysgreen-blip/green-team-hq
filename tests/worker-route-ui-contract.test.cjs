@@ -1291,12 +1291,21 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       const data=new FormData(byId('modal').querySelector('form'));
       if(data.get('source_date')!=='2026-12-17'||data.get('new_date')!=='2026-12-18'||data.getAll('move_job').length!==5||data.getAll('move_job').includes('j'))throw new Error('Rain day selection');
       closeModal();
-      const previousConfirm=window.confirm;
-      let prompted=false;
-      window.confirm=()=>{prompted=true;return false};
       drag(start.querySelector('.event[draggable=true]'),'dragstart');drag(end,'drop');
-      window.confirm=previousConfirm;
-      if(!prompted||jobs.some(j=>j.scheduled_date!=='2026-12-17'))throw new Error('Single visit cancel');
+      const form=byId('modal').querySelector('form');
+      if(form.elements.new_date.value!=='2026-12-18'||form.elements.notify.checked||jobs.some(j=>j.scheduled_date!=='2026-12-17'))throw new Error('Single visit defaults');
+      closeModal();
+      reviewMoveNotices([],chosen,'2026-12-18','Rain delay');
+      if(byId('noticeBody0'))throw new Error('Draft for failed move');
+      reviewMoveNotices(jobs.slice(1),'2026-12-17','2026-12-18','Rain delay');
+      const note=byId('noticeBody0').value;
+      if(!note.includes('Due to rain')||!note.includes('December 18, 2026')||!note.includes('Pilot address')||byId('noticeBody1')||!byId('modal').textContent.includes('No usable contact'))throw new Error('Grouped rain message');
+      closeModal();
+      const oldCustomers=customers;
+      customers=[{...customers[0],phone:'352-555-0100',email:'pilot@example.invalid'}];
+      reviewMoveNotices([jobs[1]],'2026-12-17','2026-12-18','Other');
+      if(byId('modal').querySelectorAll('button[onclick^="composeNotice"]').length!==2||byId('noticeBody0').value.includes('rain'))throw new Error('Text and email options');
+      customers=oldCustomers;closeModal();
       jobs=prior;renderCalendar();
      }
      if(name==='Launch'){
