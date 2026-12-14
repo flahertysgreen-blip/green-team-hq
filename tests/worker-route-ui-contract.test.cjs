@@ -1109,3 +1109,38 @@ test('Chrome employee journey from offer to completion handles database status c
  const output=execFileSync(chrome,['--headless','--disable-background-networking','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile','--virtual-time-budget=1500','--dump-dom',require('node:url').pathToFileURL(file).href],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']});
  assert.equal(output.match(/<body[^>]*>(RESULT [^<]*)/)?.[1],'RESULT accepted,started,completed closed');
 });
+
+test('owner verification gates the dashboard and sign-out clears both modal and loaded data',async()=>{
+ const nodes={};
+ const $=id=>nodes[id]??={value:'',innerHTML:'',textContent:'',classList:{toggle(k,hidden){this.hidden=hidden},add(){},remove(){}}};
+ let auth,finish;
+ const client={
+  auth:{onAuthStateChange(fn){auth=fn},async getSession(){return {data:{session:null}}}},
+  from(table){
+   assert.equal(table,'owner_accounts');
+   return {select(){return this},eq(){return this},maybeSingle(){return new Promise(resolve=>{finish=resolve})}};
+  }
+ };
+ const ctx=vm.createContext({document:{getElementById:$},URLSearchParams,window:{addEventListener(){},location:{hash:'',search:''},supabase:{createClient:()=>client}}});
+ const run=code=>vm.runInContext(code,ctx);
+ run(owner.split('<script>')[1].split('</script>')[0]);
+ await new Promise(resolve=>setImmediate(resolve));
+ run('reload=async()=>true');
+ const pending=run("session={user:{id:'a'}};enter()");
+ assert.equal($('workspace').classList.hidden,true);
+ auth('SIGNED_OUT',null);finish({data:{user_id:'a'}});await pending;
+ assert.equal(run('ownerVerified'),false);
+ const mismatch=run("session={user:{id:'a'}};enter()");
+ finish({data:{user_id:'b'}});await mismatch;
+ assert.equal($('workspace').classList.hidden,true);
+ const valid=run("session={user:{id:'a'}};enter()");
+ finish({data:{user_id:'a'}});await valid;
+ assert.equal($('workspace').classList.hidden,false);
+ run("customers=[{}];billingInvoices=[{}];billingPaymentDrafts=[{}];dbAssignments=[{}];modal('Test','Owner only')");
+ $('content').textContent='Owner only';
+ assert.match($('modal').innerHTML,/Owner only/);
+ auth('SIGNED_IN',{user:{id:'other'}});
+ assert.equal($('workspace').classList.hidden,true);
+ assert.equal($('content').textContent,'');assert.equal($('modal').innerHTML,'');
+ assert.equal(run('customers.length+billingInvoices.length+billingPaymentDrafts.length+dbAssignments.length'),0);
+});
