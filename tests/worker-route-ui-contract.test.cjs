@@ -368,3 +368,14 @@ test('employee activity preflight rejects stale date and route before insert',()
  assert.ok(code.includes(guard));
  assert.ok(code.indexOf(guard)<code.indexOf("db.from('job_activity').insert("));
 });
+
+test('employee activity save ignores late responses after route switch',()=>{
+ const begin=employee.indexOf("$('stops').addEventListener('click',async e=>");
+ const end=employee.indexOf("\n$('printRoute').addEventListener",begin);
+ const code=employee.slice(begin,end);
+ const insert=code.indexOf("db.from('job_activity').insert(");
+ const guard="if(employee?.id!==workerId||$('date').value!==selectedDate||routeRequest!==request)return;";
+ assert.ok(insert>=0);
+ assert.ok(code.indexOf(guard,insert)>insert);
+ assert.match(code,/catch\(err\)\{if\(employee\?\.id===workerId&&\$\('date'\)\.value===selectedDate&&routeRequest===request\)status/);
+});
