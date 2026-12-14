@@ -612,3 +612,9 @@ test('connection loss invalidates in-flight activity validation before insert',(
  const insert=activity.indexOf("db.from('job_activity').insert(");
  assert.ok(guard>=0&&insert>guard,'stale or offline activity blocked before write');
 });
+
+
+test('pending activity cleanup cannot re-enable buttons on an invalidated route',()=>{
+ const activity=employee.slice(employee.indexOf("$('stops').addEventListener('click',async e=>"),employee.indexOf("$('printRoute').addEventListener"));
+ assert.match(activity,/finally\{activityPending\.delete\(jobId\);buttons\.forEach\(x=>\{if\(x\.isConnected\)x\.disabled=\(!navigator\.onLine\|\|loadedRouteDate!==selectedDate\|\|employee\?\.id!==workerId\)\}\)/);
+});
