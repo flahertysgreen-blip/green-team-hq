@@ -44,3 +44,9 @@ Read-only function inventory found `green_team_owner_assignment_pay()` and `gree
 Read-only column inspection confirms `jobs.route_stop_order` exists in the current backend, but `job_assignments.route_stop_order` does **not**. The owner dashboard reads and verifies `job_assignments.route_stop_order` when saving a worker's ordered route and calls `green_team_save_worker_route(p_contractor_id, p_day, p_stops)`, which is also absent from the current backend. **The worker-specific route-save path is therefore not ready.**
 
 A reviewed staging migration must add assignment-specific order, preserve the existing global job order for compatibility, and implement an owner-authorized atomic route-save RPC that rejects stale status/order snapshots. It must validate contractor, date, assignment membership, uniqueness, and job status, and avoid permitting employees to change pay or other workers' assignments. Test the exact RPC signature and return count against the owner dashboard before any pilot sign-off.
+
+## Staging migration progress (2026-12-13)
+
+Applied successfully to **staging only**: `staging_base_deny_default`, `staging_worker_route_order`, and `staging_recurring_pay_rules`. No test users or customer records created.
+
+**Security design blocker:** `sql/staging-owner-worker-policies-draft.sql` is a draft and **must not be applied yet**. PostgreSQL column grants apply to the shared `authenticated` role, so granting full assignment access to the owner via ordinary table grants would also expose `agreed_pay` and `pay_approved` to workers. Conversely, restricting those columns prevents the current owner dashboard from reading assignments as written. A reviewed owner-only RPC or safe owner-facing view, and worker-safe assignment read path, are required before activating policies. Employee status writes also require a reviewed RPC with identity checks. The staging database remains deny-by-default until resolved.
