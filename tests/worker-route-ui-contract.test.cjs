@@ -580,3 +580,15 @@ test('employee cannot begin a work activity while offline',()=>{
  const insertion=activity.indexOf("db.from('job_activity').insert(");
  assert.ok(guard>=0&&confirmation>guard&&insertion>confirmation);
 });
+
+
+test('offline event invalidates displayed route and disables work and printing',()=>{
+ const start=employee.indexOf("window.addEventListener('offline'");
+ const end=employee.indexOf("window.addEventListener('online'",start);
+ const offline=employee.slice(start,end);
+ assert.match(offline,/loadedRouteDate=null/);
+ assert.match(offline,/\$\('printRoute'\)\.disabled=true/);
+ assert.match(offline,/querySelectorAll\('button\[data-job\]'\)/);
+ assert.match(offline,/button\.disabled=true/);
+ assert.match(offline,/Connection lost\. Your route may be outdated/);
+});
