@@ -1144,3 +1144,55 @@ test('owner verification gates the dashboard and sign-out clears both modal and 
  assert.equal($('content').textContent,'');assert.equal($('modal').innerHTML,'');
  assert.equal(run('customers.length+billingInvoices.length+billingPaymentDrafts.length+dbAssignments.length'),0);
 });
+
+function recurringFixture(){
+ const date='2026-12-17';
+ const ctx=vm.createContext({assignmentReady:true,rulesReady:true,pricingReady:true,
+  dbContractors:[{id:'a'},{id:'b'}],payRules:[{id:'r',customer_id:'customer',active:true,labor_budget:400.01}],
+  jobs:Array.from({length:17},(_,i)=>({id:'j'+i,scheduled_date:date,property_id:'p'+i})),
+  dbAssignments:Array.from({length:17},(_,i)=>({id:'id'+i,job_id:'j'+i,contractor_id:i<9?'a':'b',status:'Offered'})),
+  payrollDone:j=>j.status==='Completed',pricing:[],propFor:j=>({customer_id:'customer'}),payRuleLabel:()=> 'Sample',
+  ownerVerified:true,ownerEpoch:1,allocationPending:false,$:()=>({value:date}),confirm:()=>true,show(){},alert(){},reload:async()=>true});
+ vm.runInContext(owner.slice(owner.indexOf('function buildAllocation(date)'),owner.indexOf('let invoiceRequest=')),ctx);
+ return {ctx,date};
+}
+test('17-property payroll split preserves the shared budget and handles a spare cent',()=>{
+ const {ctx,date}=recurringFixture();
+ const batch=ctx.buildAllocation(date).batches[0];
+ assert.equal(batch.stops,17);assert.equal(batch.updates.length,17);
+ const total=id=>batch.updates.filter(u=>u.contractor_id===id).reduce((c,u)=>c+Math.round(u.agreed_pay*100),0);
+ assert.equal(total('a'),20001);assert.equal(total('b'),20000);
+ ctx.dbAssignments.reverse();
+ assert.deepEqual(ctx.buildAllocation(date).batches[0].updates,batch.updates);
+ ctx.payRules[0].id='pricing-source';
+ assert.equal(ctx.payBatchPayload(ctx.buildAllocation(date))[0].source_id,'source');
+});
+test('locked, closed, approved, incomplete and inactive rounds stay out of bulk saves',()=>{
+ for(const change of [c=>c.dbAssignments.pop(),c=>c.jobs[0].status='Completed',
+  c=>c.dbAssignments[0].accepted_at='2026-12-16',c=>c.dbAssignments[0].status='Assigned',
+  c=>c.dbAssignments[0].pay_approved=true,c=>c.dbContractors[0].active=false,c=>c.rulesReady=false,c=>c.pricingReady=false]){
+  const {ctx,date}=recurringFixture();change(ctx);
+  const preview=ctx.buildAllocation(date);
+  assert.equal(preview.batches.length,0);assert.ok(preview.problems.length);
+ }
+});
+test('budget save submits a single request, ignores double click and rejects changed dates',async()=>{
+ const {ctx,date}=recurringFixture();const calls=[];
+ ctx.client={async rpc(name,args){calls.push({name,args});return {data:17}}};
+ ctx.allocationPreview=ctx.buildAllocation(date);
+ ctx.$=()=>({value:'2026-12-18'});await ctx.applyPayAllocation();assert.equal(calls.length,0);
+ ctx.$=()=>({value:date});
+ await Promise.all([ctx.applyPayAllocation(),ctx.applyPayAllocation()]);
+ assert.equal(calls.length,1);assert.equal(calls[0].name,'green_team_owner_apply_pay_batch');
+ assert.equal(calls[0].args.p_batches[0].updates.length,17);
+ assert.equal(ctx.allocationPreview,null);assert.equal(ctx.allocationPending,false);
+});
+test('pricing and pay-rule pagination never leaves a partial budget list',async()=>{
+ const read=owner.slice(owner.indexOf('async function readBudgetRows('),owner.indexOf('async function loadPricing()'));
+ const ctx=vm.createContext({client:{from(){return {select(){return this},order(){return this},range(start){return start===1000?{data:[1]}:{data:Array(500).fill(0)}}}}}});
+ vm.runInContext(read,ctx);
+ assert.equal((await ctx.readBudgetRows('service_pricing','id')).data.length,1001);
+ ctx.client.from=()=>({select(){return this},order(){return this},range(start){return start?{error:{message:'unavailable'}}:{data:Array(500).fill(0)}}});
+ const failed=await ctx.readBudgetRows('recurring_pay_rules','id');
+ assert.equal(failed.data.length,0);assert.equal(failed.error.message,'unavailable');
+});
