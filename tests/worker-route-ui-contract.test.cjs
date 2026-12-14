@@ -470,7 +470,8 @@ test('employee route summary separates actionable, completed and offered stops',
  assert.ok(begin>=0&&end>begin);
  assert.match(code,/actionable\.has\(j\.id\)/);
  assert.match(code,/latest\.get\(j\.id\)==='completed'/);
- assert.match(code,/offeredCount=orderedJobs\.length-assignedCount/);
+ assert.match(code,/canceledCount=orderedJobs\.filter/);
+ assert.match(code,/offeredCount=orderedJobs\.length-assignedCount-canceledCount/);
  assert.match(code,/\$\('routeSummary'\)\.textContent=/);
 });
 
@@ -494,4 +495,15 @@ test('canceled jobs cannot be acted on and are clearly labeled',()=>{
  const insert=activity.indexOf("db.from('job_activity').insert(");
  assert.ok(check>=0&&insert>check);
  assert.ok(activity.includes("select('id,status').eq('id',jobId).eq('scheduled_date',selectedDate)"));
+});
+
+test('canceled stops are excluded from offered route totals',()=>{
+ const begin=employee.indexOf('const assignedCount=orderedJobs.filter(');
+ const end=employee.indexOf("loadedRouteDate=date;",begin);
+ const code=employee.slice(begin,end);
+ assert.match(code,/\+canceledCount\?' · '\+canceledCount\+' canceled'/);
+ const jobs=[{id:'assigned',status:'scheduled'},{id:'offer',status:'scheduled'},{id:'canceled',status:'canceled'}];
+ const actionable=new Set(['assigned']);
+ const canceled=jobs.filter(j=>['cancelled','canceled'].includes(j.status)).length;
+ assert.equal(jobs.length-actionable.size-canceled,1);
 });
