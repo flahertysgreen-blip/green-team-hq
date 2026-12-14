@@ -559,5 +559,13 @@ test('employee is warned on connection loss and route reloads after reconnect',(
  const code=employee.slice(start,end);
  assert.match(code,/Connection lost\. Your route may be outdated/);
  assert.match(code,/window\.addEventListener\('online'/);
- assert.match(code,/if\(employee&&!activityPending\.size\)loadRoute\(\)/);
+ assert.match(code,/if\(activityPending\.size\)\{refreshAfterActivity=true;return\}/);
+ assert.match(code,/loadRoute\(\)/);
+});
+
+
+test('deferred refresh runs after pending activity completes',()=>{
+ assert.match(employee,/let refreshAfterActivity=false/);
+ assert.match(employee,/if\(activityPending\.size\)\{refreshAfterActivity=true;return\}/);
+ assert.match(employee,/if\(refreshAfterActivity&&!activityPending\.size\)\{refreshAfterActivity=false;if\(employee&&navigator\.onLine\)loadRoute\(\)\}/);
 });
