@@ -68,3 +68,19 @@ test('worker activity accepts actionable status regardless of capitalization',()
   assert.match(sql,/c\.user_id=\(select auth\.uid\(\)\)/i);
   assert.match(sql,/revoke all on function/i);
 });
+
+test('recurring service schedules are owner-only with fixed allowed frequencies',()=>{
+ const sql=fs.readFileSync(path.join(root,'sql/staging-recurring-services.sql'),'utf8');
+ assert.match(sql,/frequency in \('weekly','biweekly','monthly','seasonal'\)/i);
+ assert.match(sql,/alter table public\.recurring_services enable row level security/i);
+ assert.match(sql,/public\.green_team_is_owner\(\)/i);
+ assert.match(sql,/revoke all on public\.recurring_services from public,anon/i);
+});
+test('global daily route saves reject stale or duplicate job lists',()=>{
+ const sql=fs.readFileSync(path.join(root,'sql/staging-global-route-order.sql'),'utf8');
+ assert.match(sql,/public\.green_team_is_owner\(\)/i);
+ assert.match(sql,/count\(distinct x->>'id'\)/i);
+ assert.match(sql,/for update/i);
+ assert.match(sql,/route changed; refresh before saving/i);
+ assert.match(sql,/revoke all on function/i);
+});
