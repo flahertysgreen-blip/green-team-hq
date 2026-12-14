@@ -812,3 +812,11 @@ test('owner launch readiness distinguishes pending offers from accepted jobs',()
  assert.match(owner,/Waiting for worker acceptance/);
  assert.match(owner,/worker sign-in and offer acceptance must be verified before launch/);
 });
+
+test('owner startup initializes date and captures recovery URL before creating auth client',()=>{
+ assert.ok(owner.indexOf('const today=')>=0 && owner.indexOf('const today=')<owner.indexOf('month=today()'));
+ assert.ok(owner.indexOf('const initialRecoveryLink=')>=0 && owner.indexOf('const initialRecoveryLink=')<owner.indexOf('const client=window.supabase'));
+ assert.match(owner,/const recoveryLink=initialRecoveryLink/);
+ assert.match(owner,/PASSWORD_RECOVERY/);
+ assert.match(owner,/client\.auth\.updateUser\(\{password\}\)/);
+});
