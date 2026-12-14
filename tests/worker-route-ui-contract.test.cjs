@@ -731,3 +731,14 @@ test('owner crew summary applies employee filter to active assignment totals',()
  assert.match(summary,/const active=new Set\(dbAssignments\.filter\(a=>ids\.has\(a\.job_id\)/);
  assert.match(summary,/&&\(!crewFilterName\|\|dbContractors\.find\(c=>c\.id===a\.contractor_id\)\?\.name===crewFilterName\)\)\.map\(a=>a\.job_id\+'\|'\+a\.contractor_id\)/);
 });
+
+
+test('owner per-job crew progress deduplicates active worker assignments',()=>{
+ const start=owner.indexOf('function crewJobProgress(id){');
+ const end=owner.indexOf('function crewActivitySummary()',start);
+ const code=owner.slice(start,end);
+ assert.match(code,/const assigned=new Set\(dbAssignments\.filter/);
+ assert.match(code,/\.map\(a=>a\.contractor_id\)\)/);
+ assert.match(code,/if\(!assigned\.size\)/);
+ assert.match(code,/assigned\.size-started-completed/);
+});
