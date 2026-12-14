@@ -1121,7 +1121,7 @@ test('owner verification gates the dashboard and sign-out clears both modal and 
    return {select(){return this},eq(){return this},maybeSingle(){return new Promise(resolve=>{finish=resolve})}};
   }
  };
- const ctx=vm.createContext({document:{getElementById:$},URLSearchParams,window:{addEventListener(){},location:{hash:'',search:''},supabase:{createClient:()=>client}}});
+ const ctx=vm.createContext({setInterval(){},document:{getElementById:$,addEventListener(){}},URLSearchParams,window:{addEventListener(){},location:{hash:'',search:''},supabase:{createClient:()=>client}}});
  const run=code=>vm.runInContext(code,ctx);
  run(owner.split('<script>')[1].split('</script>')[0]);
  await new Promise(resolve=>setImmediate(resolve));
@@ -1260,7 +1260,12 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
     range(start,end){if(!rows[table])throw new Error('Unexpected data source '+table);return {data:rows[table].slice(start,end+1)}}};
    return q;
   }
-  const client={from:read,rpc:read,auth:{
+  let unread=[{id:'response',customer:'Pilot Customer',decision:'Approved',occurred_at:'2026-12-14T09:00:00Z'}];
+  const client={from:read,rpc:(key,args)=>{
+   if(key!=='hq_estimate_alerts')return read(key);
+   if(args.mark_seen==='response')unread=[];
+   return {data:unread};
+  },auth:{
    onAuthStateChange(fn){this.listener=fn},
    async getSession(){return {data:{session:null}}},
    async signInWithPassword(){return {data:{session:{user:{id:'owner',email:'owner@example.invalid'}}}}},
@@ -1281,6 +1286,13 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
      if(errors.length||!view||last===view)throw new Error('Tab '+name+' '+errors.join(' '));
      last=view;
      if(name==='Calendar'){
+      const badge=byId('decisionBadge');
+      if(badge.hidden||!badge.textContent.includes('1 new estimate response'))throw Error('Missing alert');
+      badge.click();await turn();
+      if(!byId('modal').textContent.includes('Pilot Customer · Approved'))throw Error('Wrong decision');
+      byId('modal').querySelector('[data-seen]').click();await turn();
+      if(!badge.hidden)throw Error('Unread count');
+      closeModal();
       const create=byId('createEstimate');
       if(!create.getClientRects().length||!create.textContent.includes('Create estimate'))throw Error('Missing estimate shortcut');
       create.click();
@@ -1380,6 +1392,7 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
      if(name==='Billing'){
       const original=client.rpc,quotes=[];
       client.rpc=async(key,{action,args})=>{
+       if(key==='hq_estimate_alerts')return {data:[]};
        if(key!=='hq_estimate_owner')throw Error('Wrong estimate RPC');
        if(action==='list')return {data:quotes};
        if(action==='save'){
