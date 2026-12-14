@@ -334,15 +334,16 @@ test('employee pagination executes across 500-row boundary and rejects stale req
  assert.ok(begin>=0&&end>begin);
  const source=employee.slice(begin,end);
  async function execute(pages,staleAfterFirst=false){
-  let routeRequest=1;
   const workerId='worker-1',employee={id:workerId},request=1,calls=[];
+  const context={workerId,employee,request,routeRequest:1};
   const db={from(table){
    assert.equal(table,'job_assignments');
    return {select(){return this},eq(field,value){assert.equal(field,'contractor_id');assert.equal(value,workerId);return this},order(){return this},
-    async range(start,end){calls.push([start,end]);const page=pages.shift();if(staleAfterFirst)routeRequest=2;return page;}
+    async range(start,end){calls.push([start,end]);const page=pages.shift();if(staleAfterFirst)context.routeRequest=2;return page;}
    };
   }};
-  const read=vm.runInNewContext('('+source.replace(/^async function readWorkerAssignments/,'async function')+')',{db,workerId,employee,request,routeRequest});
+  context.db=db;
+  const read=vm.runInNewContext('('+source.replace(/^async function readWorkerAssignments/,'async function')+')',context);
   return {result:await read('job_id,status'),calls};
  }
  const first=Array.from({length:500},(_,i)=>({job_id:String(i),status:'assigned'}));
