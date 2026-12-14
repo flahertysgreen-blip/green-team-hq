@@ -1196,3 +1196,33 @@ test('pricing and pay-rule pagination never leaves a partial budget list',async(
  const failed=await ctx.readBudgetRows('recurring_pay_rules','id');
  assert.equal(failed.data.length,0);assert.equal(failed.error.message,'unavailable');
 });
+
+test('Lawn Buddy checks stay with one cycle, customer, property and amount',()=>{
+ const row={id:'p',customer_id:'c',price_period:'monthly',customer_price:375};
+ const ctx=vm.createContext({pricingReady:true,pricing:[row],billingCycleMonth:'2026-12',billingCycleDay:'1',billingConfirmed:{},renderBilling(){}});
+ vm.runInContext(owner.slice(owner.indexOf('function billingSetCycleDay('),owner.indexOf('function billingCopyChecklist(')),ctx);
+ const check=()=>ctx.billingToggleConfirmed('p',true);
+ check();assert.ok(ctx.billingIsChecked(row));
+ ctx.billingSetCycleDay('15');assert.equal(ctx.billingIsChecked(row),false);
+ check();ctx.billingSetCycleMonth('2027-01');assert.equal(ctx.billingIsChecked(row),false);
+ check();row.customer_price=600;assert.equal(ctx.billingIsChecked(row),false);
+ check();row.property_id='other';assert.equal(ctx.billingIsChecked(row),false);
+ check();row.active=false;assert.equal(ctx.billingIsChecked(row),false);
+});
+test('completed visits do not multiply a customer-wide price or silently drop voids and mismatches',()=>{
+ const ctx=vm.createContext({billingLoaded:true,pricingReady:true,properties:[{id:'p',customer_id:'c'}],
+  jobs:[{id:'one',property_id:'p'},{id:'two',property_id:'p'}],billingInvoices:[],payrollDone:()=>true,
+  pricingFor:(id,p)=>p?null:{price_period:'visit',customer_price:150}});
+ vm.runInContext(owner.slice(owner.indexOf('function billingVisitReview()'),owner.indexOf('function billingVisitReviewPanel(')),ctx);
+ const review=()=>ctx.billingVisitReview();
+ assert.equal(review().visit.length,0);assert.equal(review().review.length,2);
+ ctx.pricingFor=()=>null;assert.equal(review().review[0].reason,'No confirmed price');
+ ctx.pricingFor=(id,p)=>p?{price_period:'visit',customer_price:50}:null;
+ assert.equal(review().visit.length,2);
+ ctx.billingInvoices=[{job_id:'one',customer_id:'wrong',status:'paid'},{job_id:'two',customer_id:'c',status:'Voided'}];
+ assert.equal(review().visit.length,0);assert.match(review().review[0].reason,/differ/);assert.match(review().review[1].reason,/voided/);
+ ctx.billingInvoices[0].customer_id='c';ctx.billingInvoices[1].status='paid';assert.equal(review().review.length,0);
+ ctx.billingInvoices=[];ctx.pricingFor=()=>({price_period:'monthly',customer_price:375});
+ assert.equal(review().visit.length,0);assert.equal(review().review.length,0);
+ ctx.billingLoaded=false;ctx.pricingFor=()=>null;assert.equal(review().review.length,0);
+});
