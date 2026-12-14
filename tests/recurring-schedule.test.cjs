@@ -23,3 +23,11 @@ test('recurring generation rechecks existing jobs after owner confirms',()=>{
  assert.match(body,/insert\(freshMissing\.map/);
  assert.match(body,/if\(!freshMissing\.length\)/);
 });
+
+test('database unique index blocks simultaneous duplicate generated visits',()=>{
+ const sql=require('node:fs').readFileSync(require('node:path').join(__dirname,'../sql/staging-recurring-generated-visit-unique.sql'),'utf8');
+ assert.match(sql,/create unique index if not exists staging_unique_generated_recurring_visit/i);
+ assert.match(sql,/property_id,scheduled_date,lower\(btrim\(service_type\)\)/i);
+ assert.match(sql,/where description = 'Generated from recurring schedule'/i);
+ assert.match(source,/error\.code==='23505'/);
+});
