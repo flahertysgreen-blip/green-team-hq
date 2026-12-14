@@ -592,3 +592,13 @@ test('offline event invalidates displayed route and disables work and printing',
  assert.match(offline,/button\.disabled=true/);
  assert.match(offline,/Connection lost\. Your route may be outdated/);
 });
+
+
+test('employee route loader fails closed while offline',()=>{
+ const begin=employee.indexOf('async function loadRoute(){');
+ const end=employee.indexOf('async function readWorkerAssignments(',begin);
+ const loader=employee.slice(begin,end);
+ assert.match(loader,/if\(!navigator\.onLine\)return status\('You are offline\. Reconnect to load and verify your route\.',true\)/);
+ assert.ok(loader.indexOf('loadedRouteDate=null')<loader.indexOf('if(!navigator.onLine)'));
+ assert.ok(loader.indexOf('if(!navigator.onLine)')<loader.indexOf('async function readWorkerAssignments'));
+});
