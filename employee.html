@@ -35,6 +35,7 @@ async function loadRoute(){
  const request=++routeRequest;const workerId=employee.id;
  const date=$('date').value;
  loadedRouteDate=null;$('printRoute').disabled=true;$('printedDate').textContent='';$('routeSummary').textContent='';$('routeUpdated').textContent='';$('stops').textContent='';
+ if(!navigator.onLine)return status('You are offline. Reconnect to load and verify your route.',true);
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)return status('Choose a valid date.',true);
  status('Loading your route…');
  // Fetch every assignment, not just the first API page. A worker with
