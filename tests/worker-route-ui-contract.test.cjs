@@ -283,3 +283,12 @@ test('employee portal paginates worker assignments without dropping older routes
  assert.match(employee,/readWorkerAssignments\('job_id,status,route_stop_order'\)/);
  assert.match(employee,/readWorkerAssignments\('job_id,status'\)/);
 });
+
+test('employee route batches historical job IDs and property addresses safely',()=>{
+ assert.match(employee,/for\(let i=0;i<ids\.length;i\+=100\)/);
+ assert.match(employee,/\.in\('id',ids\.slice\(i,i\+100\)\)/);
+ assert.match(employee,/for\(let i=0;i<propIds\.length;i\+=100\)/);
+ assert.match(employee,/\.in\('id',propIds\.slice\(i,i\+100\)\)/);
+ assert.match(employee,/if\(result\.error\)return status\('Could not load jobs:/);
+ assert.match(employee,/if\(result\.error\)return status\('Could not load job addresses:/);
+});
