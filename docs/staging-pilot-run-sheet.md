@@ -32,6 +32,28 @@ Use [employee-owner-acceptance-tests.md](employee-owner-acceptance-tests.md) for
 | E14: Employee authorization / financial access | Not run | | |
 | E15: Preserve reassigned worker history | Not run | | |
 
+## Suggested execution sequence
+
+1. **Identity and isolation (E01, E14):** Log in as Worker A and Worker B in separate sessions. Confirm Worker A cannot fetch Worker B's assigned route or owner financial records using their own authenticated API session. Stop immediately if authorization fails.
+2. **Scheduling and changes (E02, E03, E04, E07, E08, E13):** Save a distinct stop order, reassign a stop, then test an old open employee tab. Confirm the rejected write by comparing staging activity row counts. Test cancellation, date moves, and two separate recurring occurrences.
+3. **Work reporting (E05, E06, E15):** Record Start and Complete once, attempt a duplicate, then reassign the job. Compare the activity history with the initial snapshot; old worker records must remain intact.
+4. **Connectivity and refresh (E09–E12):** Switch tabs, disconnect and reconnect, and interrupt an activity request. Confirm stale controls stay disabled and no duplicate activity is inserted.
+
+## Go/no-go sign-off
+
+| Gate | Required evidence | Status |
+| --- | --- | --- |
+| Candidate revision | Deployed staging URL and full Git commit SHA | Missing |
+| Automated checks | Successful staging and SQL checks on that exact SHA | Missing |
+| Account isolation | E01 and E14 screenshots and authenticated API responses | Not run |
+| Assignment safety | E02–E04, E07–E08, E13 results and activity row comparison | Not run |
+| Activity integrity | E05–E06, E15 event counts and owner history | Not run |
+| Offline behavior | E09–E12 results | Not run |
+| Rollback | Named responsible person and tested staging rollback steps | Missing |
+| Owner approval | Sign-off after reviewing all evidence | Pending |
+
+**Important:** A GitHub Actions workflow called “staging checks” validates code; it does not, by itself, prove the app has been deployed to a separate staging environment or that staging database policies have been tested.
+
 ## Evidence and reconciliation
 
 For each scenario record the **before/after** assignment and activity row counts, the worker account, job ID (test-only), visible route state, and a redacted screenshot. For E14, test backend authorization with the employee's own session; hiding the owner navigation is not enough. For E05/E06, verify the exact number of activity rows in the staging database, not just the UI message.
