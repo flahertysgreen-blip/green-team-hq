@@ -328,9 +328,9 @@ function reviewPlan(records,loaded,asOf){
   return {...r,reasons,hasAmount,bucket:estimate?'estimate':reasons.length?'hold':'candidate'};
  });
 }
-let fileReview=null,reviewRequest=0,reviewFilter='hold',reviewPage=0,reviewMessage='';
+let fileReview=null,reviewPeriod='',reviewRequest=0,reviewFilter='hold',reviewPage=0,reviewMessage='';
 function clearFileReview(){
- reviewRequest++;fileReview=null;reviewFilter='hold';reviewPage=0;reviewMessage='';
+ reviewRequest++;fileReview=null;reviewPeriod='';reviewFilter='hold';reviewPage=0;reviewMessage='';
 }
 function reviewPanel(){
  return '<section class="card review-panel" aria-labelledby="reviewTitle">'+
@@ -375,24 +375,68 @@ function selectReviewGroup(group,page=0){
 function reviewSubset(rows,filter){
  return rows.filter(r=>filter==='all'||(filter==='amount'?!r.hasAmount&&r.bucket!=='estimate':r.bucket===filter));
 }
+function reviewThursday(date){
+ if(!reviewDateValid(date))return '';
+ const d=new Date(date+'T12:00:00Z');
+ d.setUTCDate(d.getUTCDate()+(4-d.getUTCDay()+7)%7);
+ return d.toISOString().slice(0,10);
+}
+function reviewWindow(rows,choice){
+ if(!choice)return rows;
+ if(choice==='undated')return rows.filter(r=>!reviewDateValid(r.scheduled_date)||r.reasons.includes('Confirm relative date'));
+ const [unit,date]=choice.split(':');
+ if(!reviewDateValid(date)||!['week','day'].includes(unit))return [];
+ return rows.filter(r=>!r.reasons.includes('Confirm relative date')&&
+  (unit==='day'?r.scheduled_date:reviewThursday(r.scheduled_date))===date);
+}
+function reviewSchedulePicker(rows){
+ const days=new Map(),weeks=new Map();
+ let undated=0;
+ for(const row of rows){
+  const day=row.scheduled_date,week=reviewThursday(day);
+  if(!week||row.reasons.includes('Confirm relative date')){undated++;continue}
+  for(const [map,key] of [[days,day],[weeks,week]]){
+   if(!map.has(key))map.set(key,{candidate:0,hold:0,estimate:0});
+   map.get(key)[row.bucket]++;
+  }
+ }
+ function options(map,unit){
+  return [...map.keys()].sort().map(date=>{
+   const count=map.get(date),value=unit+':'+date;
+   return '<option value="'+value+'" '+(value===reviewPeriod?'selected':'')+'>'+date+' · '+count.candidate+' candidates · '+count.hold+' to check · '+count.estimate+' estimates</option>';
+  }).join('');
+ }
+ return '<div class="tools"><label>Review by date or Thursday close<select id="reviewPeriod" onchange="changeReviewPeriod(this.value)">'+
+  '<option value="">All dates</option>'+
+  (undated?'<option value="undated" '+(reviewPeriod==='undated'?'selected':'')+'>Unconfirmed dates ('+undated+')</option>':'')+
+  '<optgroup label="Week ending Thursday">'+options(weeks,'week')+'</optgroup>'+
+  '<optgroup label="Individual service dates">'+options(days,'day')+'</optgroup></select></label></div>'+
+  '<p class="muted">Weeks run Friday through Thursday. This counts schedule entries only. Unconfirmed dates stay outside named weeks. Downloads follow your current date and group.</p>';
+}
+function changeReviewPeriod(value){
+ if(!ownerVerified||!fileReview)return;
+ reviewPeriod=value;reviewFilter='all';reviewPage=0;
+ $('reviewOutput').innerHTML=reviewResults();
+}
 function reviewResults(){
  if(!ownerVerified)return '';
  if(!fileReview)return reviewMessage?'<p class="error">'+safe(reviewMessage)+'</p>':'';
  const all=reviewPlan(fileReview.rows,{customers,properties,jobs},today());
- const view=reviewSubset(all,reviewFilter);
+ const periodRows=reviewWindow(all,reviewPeriod);
+ const view=reviewSubset(periodRows,reviewFilter);
  const labels={hold:'Check schedule',candidate:'Schedule candidates',estimate:'Estimates',amount:'Jobs with zero or missing price',all:'All records'};
  const size=20;
  reviewPage=Math.min(reviewPage,Math.max(0,Math.ceil(view.length/size)-1));
  const offset=reviewPage*size;
  const unique=k=>new Set(all.map(r=>reviewKey(r[k])).filter(Boolean)).size;
- const controls=Object.entries(labels).map(([group,label])=>'<button type="button" aria-pressed="'+(reviewFilter===group)+'" class="'+(reviewFilter===group?'primary':'')+'" onclick="selectReviewGroup(\''+group+'\')">'+safe(label)+' ('+reviewSubset(all,group).length+')</button>').join('');
+ const controls=Object.entries(labels).map(([group,label])=>'<button type="button" aria-pressed="'+(reviewFilter===group)+'" class="'+(reviewFilter===group?'primary':'')+'" onclick="selectReviewGroup(\''+group+'\')">'+safe(label)+' ('+reviewSubset(periodRows,group).length+')</button>').join('');
  const table=view.slice(offset,offset+size).map(r=>{
   const label=r.bucket==='candidate'?'Schedule candidate':r.reasons.join(' · ');
   return '<tr><td>'+r.number+'</td><td><b>'+safe(r.customer||'Missing customer')+'</b><br>'+safe(r.property_address||'Missing address')+'</td><td>'+safe(r.service||'Missing service')+'<br>'+safe(r.scheduled_date||r.lawn_buddy_date||'Date missing')+(r.scheduled_date&&reviewDateValid(r.lawn_buddy_date)&&r.scheduled_date!==r.lawn_buddy_date?'<br>Original: '+safe(r.lawn_buddy_date):'')+'</td><td>'+safe(r.hasAmount?r.amount_as_listed:'Check price')+'</td><td>'+safe(label)+(r.review_note?'<div class="muted">'+safe(r.review_note)+'</div>':'')+'</td></tr>';
  }).join('');
  const pages=view.length>size?'<div class="tools"><button '+(offset===0?'disabled':'')+' onclick="selectReviewGroup(reviewFilter,reviewPage-1)">Previous</button><span>'+ (offset+1)+'–'+Math.min(offset+size,view.length)+' of '+view.length+'</span><button '+(offset+size>=view.length?'disabled':'')+' onclick="selectReviewGroup(reviewFilter,reviewPage+1)">Next</button></div>':'';
  return '<div class="ok"><b>'+safe(fileReview.name)+'</b> · '+all.length+' records · '+(all[0]?.byName?unique('customer')+' customer names':unique('lawn_buddy_customer_id')+' customer IDs')+' · '+unique('property_address')+' address labels</div>'+
- (all[0]?.byName?'<p class="muted">This file has no customer IDs. Names are for review only. Check the customer and street address together.</p>':'')+'<div class="tools">'+controls+'</div><p class="muted">The amount check overlaps the job groups. A zero or missing amount never sets a price. Estimates stay separate. Only the displayed file and loaded HQ records are compared.</p>'+
+ (all[0]?.byName?'<p class="muted">This file has no customer IDs. Names are for review only. Check the customer and street address together.</p>':'') +reviewSchedulePicker(all)+'<div class="tools">'+controls+'</div><p class="muted">The amount check overlaps the job groups. A zero or missing amount never sets a price. Estimates stay separate. Only the displayed file and loaded HQ records are compared.</p>'+
  '<div class="row"><b>'+labels[reviewFilter]+' · '+view.length+'</b><button '+(!view.length?'disabled':'')+' onclick="downloadReviewGroup()">Download this group as CSV</button></div>'+
  (table?'<div class="review-table"><table><thead><tr><th>Record</th><th>Customer / address</th><th>Service / date</th><th>Listed</th><th>Review</th></tr></thead><tbody>'+table+'</tbody></table></div>':'<p>No matching records.</p>')+pages;
 }
@@ -403,10 +447,10 @@ function reviewCsv(rows){
 }
 function downloadReviewGroup(){
  if(!ownerVerified||!fileReview)return;
- const rows=reviewSubset(reviewPlan(fileReview.rows,{customers,properties,jobs},today()),reviewFilter);
+ const rows=reviewSubset(reviewWindow(reviewPlan(fileReview.rows,{customers,properties,jobs},today()),reviewPeriod),reviewFilter);
  if(!rows.length)return;
  const href=URL.createObjectURL(new Blob([reviewCsv(rows)],{type:'text/csv;charset=utf-8'}));
- const link=document.createElement('a');link.download='HQ-review-'+reviewFilter+'-'+today()+'.csv';link.href=href;
+ const link=document.createElement('a');link.download='HQ-review-'+reviewFilter+'-'+(reviewPeriod?reviewPeriod.replace(':','-'):today())+'.csv';link.href=href;
  document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
 }
 function launchCrewState(jobId){
