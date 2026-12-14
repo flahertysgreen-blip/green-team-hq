@@ -11,7 +11,7 @@ async function estimateRequest(action,args={},button){
  const epoch=ownerEpoch,seq=++estimateSession;
  if(button)button.disabled=true;
  try{
-  const {data,error}=action==='schedule'?await client.rpc('hq_schedule_estimate',{args}):await client.rpc('hq_estimate_owner',{action,args});
+  const {data,error}=action==='intake'?await client.rpc('hq_estimate_intake',{args}):action==='schedule'?await client.rpc('hq_schedule_estimate',{args}):await client.rpc('hq_estimate_owner',{action,args});
   if(!ownerVerified||epoch!==ownerEpoch||seq!==estimateSession)return;
   if(error)throw error;
   return data;
@@ -20,18 +20,48 @@ async function estimateRequest(action,args={},button){
 }
 function draftEstimate(q={}){
  modal(q.id?'Edit estimate':'New estimate',`<form class="form">
- <label class="wide">Customer and property<select name="property_id" required><option value="">Choose a property</option>${propertyOptions()}</select></label>
- <label class="wide">Work included and terms<textarea name="scope" maxlength="3000" required rows="7" placeholder="Describe services, materials, exclusions and terms">${safe(q.scope)}</textarea></label>
+ ${q.id?'':`<label class="wide">Estimate for<select name="mode">
+ <option value="new">New customer</option>
+ <option value="property">Existing property</option>
+ <option value="add">Existing customer · new service address</option></select></label>
+ <label class="wide" data-mode="new">Customer or business name<input name="customer_name" required autocomplete="off"></label>
+ <label data-mode="new">Phone (optional)<input name="phone" type="tel"></label>
+ <label data-mode="new">Email (optional)<input name="email" type="email"></label>
+ <label class="wide" data-mode="add">Existing customer<select required name="customer_id"><option value="">Choose a customer</option>${customerOptions()}</select></label>
+ <label class="wide" data-mode="new add">Service address<input required name="address" placeholder="Street address and unit"></label>
+ <label data-mode="new add">City<input name="city"></label>
+ <label data-mode="new add">State<input name="state" value="FL" maxlength="2"></label>
+ <label data-mode="new add">ZIP code<input name="zip_code" inputmode="numeric"></label>`}
+ <label class="wide" data-mode="property">Customer and property<select name="property_id" required><option value="">Choose a property</option>${propertyOptions()}</select></label>
+ <label class="wide">Work included and terms<textarea name="scope" maxlength="3000" required rows="6" placeholder="Describe services, materials, exclusions and terms">${safe(q.scope)}</textarea></label>
  <label class="wide">Total including any tax ($)<input type="number" name="amount" step="0.01" min="0.01" max="999999.99" required value="${q.cents?(q.cents/100).toFixed(2):''}"></label>
- <button class="primary wide">Save draft</button></form><button onclick="openEstimates()">Back to estimates</button>`);
- const form=$('modal').querySelector('form');
+ <p class="wide muted" id="draftHint"></p><button class="primary wide">Save draft</button></form><button onclick="openEstimates()">Back to estimates</button>`);
+ const form=$('modal').querySelector('form'),mode=form.elements.mode;
  form.elements.property_id.value=q.property_id||'';
+ function syncMode(){
+  const value=mode?.value||'property';
+  for(const label of form.querySelectorAll('[data-mode]')){
+   const active=label.dataset.mode.split(' ').includes(value);
+   label.style.display=active?'':'none';
+   label.querySelector('input,select').disabled=!active;
+  }
+  $('draftHint').textContent=({new:'Saves the customer, property and draft together.',add:'Adds the property and draft to this customer.',property:'Saves the draft for this property.'})[value]+' Nothing will be sent or scheduled.';
+ }
+ if(mode)mode.onchange=syncMode;
+ syncMode();
  form.onsubmit=async e=>{
   e.preventDefault();
   const f=new FormData(form),scope=f.get('scope').trim();
   if(!scope)return alert('Describe the work first.');
-  const saved=await estimateRequest('save',{id:q.id,revision:q.revision,scope,property_id:f.get('property_id'),cents:Math.round(Number(f.get('amount'))*100)},form.querySelector('button'));
-  if(saved)openEstimates();
+  const intake=mode&&mode.value!=='property',args={scope,cents:Math.round(Number(f.get('amount'))*100)};
+  if(intake){
+   for(const key of ['customer_name','phone','email','customer_id','address','city','state','zip_code'])if(f.has(key))args[key]=f.get(key).trim();
+   if(!args.address||(!args.customer_id&&!args.customer_name))return alert('Enter a customer and service address.');
+  }else Object.assign(args,{id:q.id,revision:q.revision,property_id:f.get('property_id')});
+  const saved=await estimateRequest(intake?'intake':'save',args,form.querySelector('button'));
+  if(!saved)return;
+  if(intake){closeModal();await reload()}
+  if(ownerVerified)openEstimates();
  };
 }
 function bookEstimate(q){
