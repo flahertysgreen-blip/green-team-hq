@@ -327,3 +327,32 @@ test('owner crew roster pagination retains all active workers',()=>{
  assert.match(load,/contractorRows\.push\(\.\.\.\(page\.data\|\|\[\]\)\)/);
  assert.match(load,/dbContractors=contractorRows/);
 });
+
+test('employee pagination executes across 500-row boundary and rejects stale requests',async()=>{
+ const begin=employee.indexOf('async function readWorkerAssignments(');
+ const end=employee.indexOf('\n let assignmentResult=',begin);
+ assert.ok(begin>=0&&end>begin);
+ const source=employee.slice(begin,end);
+ async function execute(pages,staleAfterFirst=false){
+  let routeRequest=1;
+  const workerId='worker-1',employee={id:workerId},request=1,calls=[];
+  const db={from(table){
+   assert.equal(table,'job_assignments');
+   return {select(){return this},eq(field,value){assert.equal(field,'contractor_id');assert.equal(value,workerId);return this},order(){return this},
+    async range(start,end){calls.push([start,end]);const page=pages.shift();if(staleAfterFirst)routeRequest=2;return page;}
+   };
+  }};
+  const read=vm.runInNewContext('('+source.replace(/^async function readWorkerAssignments/,'async function')+')',{db,workerId,employee,request,routeRequest});
+  return {result:await read('job_id,status'),calls};
+ }
+ const first=Array.from({length:500},(_,i)=>({job_id:String(i),status:'assigned'}));
+ const good=await execute([{data:first},{data:[{job_id:'500',status:'accepted'}]}]);
+ assert.equal(good.result.data.length,501);
+ assert.deepEqual(good.calls,[[0,499],[500,999]]);
+ const bad=await execute([{data:first},{error:{message:'Second page unavailable'}}]);
+ assert.equal(bad.result.error.message,'Second page unavailable');
+ assert.equal(bad.result.data.length,0);
+ const stale=await execute([{data:first}],true);
+ assert.equal(stale.result.stale,true);
+ assert.equal(stale.calls.length,1);
+});
