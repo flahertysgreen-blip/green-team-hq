@@ -43,6 +43,7 @@ async function loadRoute(){
   const rows=[];
   for(let offset=0;;offset+=500){
    const page=await db.from('job_assignments').select(columns).eq('contractor_id',workerId).order('id',{ascending:true}).range(offset,offset+499);
+   if(request!==routeRequest||employee?.id!==workerId)return {data:[],stale:true,error:null};
    if(page.error)return {data:[],error:page.error};
    rows.push(...(page.data||[]));
    if((page.data||[]).length<500)break;
@@ -50,6 +51,7 @@ async function loadRoute(){
   return {data:rows,error:null};
  }
  let assignmentResult=await readWorkerAssignments('job_id,status,route_stop_order');
+ if(assignmentResult.stale)return;
  if(assignmentResult.error&&['42703','PGRST204'].includes(String(assignmentResult.error.code||''))&&/route_stop_order/i.test(assignmentResult.error.message||'')){
   assignmentResult=await readWorkerAssignments('job_id,status');
  }
