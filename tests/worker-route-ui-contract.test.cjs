@@ -1394,6 +1394,13 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       closeModal();
       [...byId('content').querySelectorAll('button')].find(b=>b.textContent.includes('Create estimate')).click();
       const form=byId('modal').querySelector('form');
+      const mode=form.elements.mode;
+      if(mode.value!=='new'||!form.elements.property_id.disabled||form.elements.customer_name.disabled)throw Error('New customer default');
+      form.elements.customer_name.value='QA New';form.elements.address.value='QA Street';
+      mode.value='add';mode.dispatchEvent(new Event('change'));
+      if(form.elements.customer_id.disabled||!form.elements.customer_name.disabled||form.elements.address.value!=='QA Street')throw Error('Existing customer address');
+      mode.value='property';mode.dispatchEvent(new Event('change'));
+      if(!form.elements.address.disabled||form.elements.property_id.disabled)throw Error('Existing property');
       form.elements.property_id.value='p';form.elements.amount.value='123.45';form.elements.scope.value='Mulch <test>';
       form.requestSubmit();await turn();
       if(!byId('modal').textContent.includes('$123.45')||!byId('modal').textContent.includes('Mulch <test>'))throw Error('Estimate draft');
@@ -1404,6 +1411,21 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       if(booking.elements.instructions.value||booking.elements.service.value)throw Error('Estimate terms copied to job');
       quotes[0].job_id='j';await openEstimates();
       if(byId('modal').querySelector('[data-act="schedule"]')||!byId('modal').querySelector('[data-act="view"]'))throw Error('Duplicate booking control');
+      closeModal();
+      let intake;
+      client.rpc=async(key,params)=>{
+       if(key==='hq_estimate_intake'){
+        intake=params.args;return {data:{id:'new'}};
+       }
+       if(key==='hq_estimate_owner')return {data:quotes};
+       return original(key,params);
+      };
+      byId('createEstimate').click();
+      const fresh=byId('modal').querySelector('form');
+      Object.entries({customer_name:'QA New',address:'QA Street',amount:'25.05',scope:'Mow',phone:'3525550100'}).forEach(([key,value])=>fresh.elements[key].value=value);
+      if(!fresh.checkValidity())throw Error('Fresh estimate form blocked');
+      await fresh.onsubmit({preventDefault(){}});
+      if(intake?.cents!==2505||intake.customer_name!=='QA New'||intake.address!=='QA Street'||intake.phone!=='3525550100'||'customer_id' in intake||'property_id' in intake)throw Error('New estimate intake payload');
       closeModal();client.rpc=original;
      }
      if(name==='Billing'&&(!view.includes('$67.25')||!view.includes('Pilot address')))throw new Error('Missing visit');
