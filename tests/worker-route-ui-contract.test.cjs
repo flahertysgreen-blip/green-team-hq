@@ -218,3 +218,15 @@ test('owner loads every assignment page and retains missing-column fallback',()=
  assert.match(load,/readAssignmentPages\('id,job_id,contractor_id,status,accepted_at'\)/);
  assert.match(load,/if\(a\.error\)/);
 });
+
+test('owner reload paginates full job history with stable sort and fails closed',()=>{
+ const begin=owner.indexOf('async function reload(){');
+ const end=owner.indexOf('\nfunction nameFor(',begin);
+ const reload=owner.slice(begin,end);
+ assert.match(reload,/async function readAllJobs\(\)/);
+ assert.match(reload,/for\(let offset=0;;offset\+=500\)/);
+ assert.match(reload,/\.order\('scheduled_date',\{ascending:true,nullsFirst:false\}\)\.order\('id',\{ascending:true\}\)\.range\(offset,offset\+499\)/);
+ assert.match(reload,/if\(page\.error\)return \{error:page\.error,data:\[\]\}/);
+ assert.match(reload,/rows\.push\(\.\.\.\(page\.data\|\|\[\]\)\)/);
+ assert.doesNotMatch(reload,/\.limit\(1000\)/);
+});
