@@ -792,3 +792,15 @@ test('employee assignment pagination handles thrown network errors without loadi
  assert.match(code,/return \{data:\[\],error:\{message:err\?\.message\|\|'Network error'\}\}/);
  assert.match(employee,/if\(aError\)return status\('Could not load assignments: '\+aError\.message,true\)/);
 });
+
+
+test('employee route job and address fetches handle thrown network errors',()=>{
+ const start=employee.indexOf('const jobs=[];');
+ const end=employee.indexOf('// Assignment-specific order takes precedence',start);
+ const code=employee.slice(start,end);
+ assert.match(code,/try\{result=await db\.from\('jobs'\)/);
+ assert.match(code,/try\{result=await db\.from\('properties'\)/);
+ assert.match(code,/catch\(err\)\{if\(request!==routeRequest/);
+ assert.match(code,/Could not load jobs: '\+\(err\?\.message\|\|'Network error'/);
+ assert.match(code,/Could not load job addresses: '\+\(err\?\.message\|\|'Network error'/);
+});
