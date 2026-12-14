@@ -749,7 +749,71 @@ async function startOwnerAuth(){
 (async()=>{await startOwnerAuth()})().catch(()=>show('Could not finish signing in. Reload this page and try again.',true));
 
 // Owner-only assignment/pay test: explicit saves write to Supabase; no invitations or payments.
-const contractorRoster=['Chris Fonzi','Derek McNamara','Ayden Fonzi','Jason Soto','Angel Williams','Lisa Soto','Robby Ramirez','Jayden Soto','Sarajeanne Santiago','Brenda Flaherty'];
+// Crew roster labels stay unique when two existing workers share a name.
+function prepareRosterLabels(rows){
+ const counts=new Map(),used=new Set();
+ const key=s=>String(s).trim().replace(/\s+/g,' ').toLowerCase();
+ for(const row of rows){
+  const name=key(row.name);
+  counts.set(name,(counts.get(name)||0)+1);
+ }
+ for(const row of rows){
+  const original=String(row.name||'').trim().replace(/\s+/g,' ');
+  const base=original||'Unnamed worker';
+  let name=counts.get(key(original))>1||!original?base+' · '+String(row.id).slice(0,8):base;
+  if(used.has(key(name)))name=base+' · '+row.id;
+  while(used.has(key(name)))name+=' ·';
+  used.add(key(name));row.rosterName=original;row.name=name;
+ }
+ return rows;
+}
+let crewProfilePending=false;
+function rosterSetupPanel(){
+ if(!assignmentReady)return '<div class="card error">Refresh the worker list before assigning jobs. <button onclick="reload()">Refresh</button></div>';
+ const linked=dbContractors.filter(c=>c.user_id).length;
+ return '<div class="card"><div class="row"><b>Active crew · '+dbContractors.length+'</b><button onclick="openCrewProfile()">Add crew member</button></div>'+
+ '<p class="muted">'+linked+' linked logins · '+(dbContractors.length-linked)+' profiles without a login. Only a linked employee can open their own route.</p>'+
+ (dbContractors.length?'<div class="tools">'+dbContractors.map(c=>'<span class="muted">'+safe(c.name)+' · '+(c.user_id?'Linked':'Scheduling only')+'</span>').join('')+'</div>':'<p>Add a crew profile to plan a test assignment.</p>')+'</div>';
+}
+function openCrewProfile(){
+ if(!ownerVerified||!assignmentReady||crewProfilePending)return;
+ modal('Add crew member','<form class="form" onsubmit="saveCrewProfile(event)"><p class="wide">This creates an active scheduling profile in staging. It does not create login credentials, send an invitation, or approve pay.</p>'+
+ '<label class="wide">Worker name<input id="crewProfileName" name="name" required maxlength="100" autocomplete="off"></label>'+
+ '<p id="crewProfileMessage" class="wide muted" role="status"></p>'+
+ '<button type="submit" class="primary wide" id="crewProfileSave">Save scheduling profile</button></form>');
+ $('crewProfileName').focus();
+}
+async function saveCrewProfile(event){
+ event.preventDefault();
+ if(crewProfilePending||!ownerVerified||!assignmentReady||!session?.user?.id)return;
+ const name=$('crewProfileName').value.replace(/\s+/g,' ').trim();
+ const message=$('crewProfileMessage'),button=$('crewProfileSave');
+ const warn=text=>{message.textContent=text;message.className='wide error'};
+ if(!name||name.length>100)return warn('Enter a worker name of up to 100 characters.');
+ const same=c=>(c.rosterName??c.name).trim().replace(/\s+/g,' ').toLowerCase()===name.toLowerCase();
+ if(dbContractors.some(same))return warn('An active worker already uses that name. Check the roster or include a distinguishing initial.');
+ const epoch=ownerEpoch;
+ crewProfilePending=true;button.disabled=true;
+ try{
+  const existing=await client.from('contractors').select('id,name').eq('active',true).eq('name',name).limit(1);
+  if(epoch!==ownerEpoch||!ownerVerified||!message.isConnected)return;
+  if(existing.error||!Array.isArray(existing.data))return warn('The roster could not be verified. Refresh before trying again.');
+  if(existing.data.length)return warn('This name is already active. Refresh the roster to see it.');
+  const result=await client.from('contractors').insert({name,active:true}).select('id,name,active,user_id').single();
+  if(epoch!==ownerEpoch||!ownerVerified)return;
+  if(result.error||!result.data?.id||result.data.user_id||!result.data.active){
+   show('Could not confirm the crew profile. Refresh the roster before retrying.',true);
+   return warn('Check the active roster before retrying.');
+  }
+  if(!dbContractors.some(c=>c.id===result.data.id))dbContractors.push({...result.data,rosterName:result.data.name});
+  dbContractors.sort((a,b)=>a.name.localeCompare(b.name));
+  if(message.isConnected)closeModal();
+  if(tab==='assignments')renderAssignments();
+  show('Scheduling profile saved. No login or invitation was created.');
+ }catch{
+  if(epoch===ownerEpoch){warn('Connection interrupted. Check the roster before retrying.');show('Refresh to confirm the crew profile.',true)}
+ }finally{crewProfilePending=false;button.disabled=false}
+}
 let assignmentDemo={},payPeriodEnd='',assignmentDate=today(),assignmentFilter='';
 let dbContractors=[],dbAssignments=[],assignmentReady=false;
 let crewActivity=[],crewActivityReady=false,crewActivityRequest=0,crewActivityLoadedAt=null;
@@ -830,13 +894,15 @@ async function loadRealAssignments(){
   if(a.data.some(row=>!payById.has(row.id))){
     show('Owner assignment pay is incomplete. Refresh before scheduling or approving pay.',true);
     return false;
-  }dbContractors=contractorRows;dbAssignments=(a.data||[]).map(row=>({...row,agreed_pay:payById.get(row.id)?.agreed_pay??null,pay_approved:!!payById.get(row.id)?.pay_approved}));
+  }
+  prepareRosterLabels(contractorRows);
+  dbContractors=contractorRows;dbAssignments=(a.data||[]).map(row=>({...row,agreed_pay:payById.get(row.id)?.agreed_pay??null,pay_approved:!!payById.get(row.id)?.pay_approved}));
   // Only show server-saved assignments. The old browser-only sandbox is never uploaded automatically.
   assignmentDemo={};
   for(const row of dbAssignments){
     const person=dbContractors.find(x=>x.id===row.contractor_id);
     if(!person)continue;
-    if(!assignmentDemo[row.job_id])assignmentDemo[row.job_id]={people:{}};
+    if(!assignmentDemo[row.job_id])assignmentDemo[row.job_id]={people:Object.create(null)};
     assignmentDemo[row.job_id].people[person.name]={pay:row.agreed_pay===null?null:Number(row.agreed_pay),approved:!!row.pay_approved};
   }
   assignmentReady=true;return true;
@@ -936,7 +1002,7 @@ function payrollChangeClose(date){
  if(!date||dayOfDate(date)!==4){alert('Choose a Thursday closing date.');renderPayroll();return}
  payPeriodEnd=date;renderPayroll();
 }
-function assignmentFor(id){return assignmentDemo[id]||(assignmentDemo[id]={people:{}})}
+function assignmentFor(id){return assignmentDemo[id]||(assignmentDemo[id]={people:Object.create(null)})}
 function assignmentAdd(id,name){if(!name)return;const a=assignmentFor(id);if(!a.people[name])a.people[name]={pay:null,approved:false};autoSplitPropertyPay(id);renderAssignments()}
 function assignmentRemove(id,name){delete assignmentFor(id).people[name];autoSplitPropertyPay(id);renderAssignments()}
 function autoSplitPropertyPay(id){
@@ -1415,7 +1481,7 @@ function dispatchToggleCrewById(id,checked){
  const worker=dbContractors.find(c=>c.id===id);
  if(worker)dispatchToggleCrew(worker.name,checked);
 }
-function renderAssignments(){const list=jobs.filter(j=>j.scheduled_date===assignmentDate&&[j.service_type,nameFor(propFor(j)),propFor(j)?.address].join(' ').toLowerCase().includes(assignmentFilter.toLowerCase()));$('content').innerHTML=`<div class="row"><h2>Assign jobs & subcontractor pay</h2><span class="muted">OWNER TEST · Saves to Supabase (owner only)</span></div><div class="card"><b>Job pay is separate from the customer price.</b><p>Choose one or more subcontractors per job. A saved property-level per-visit labor budget fills in pending pay and splits across the selected crew (before you save). Existing entered or approved pay is preserved; use the saved-budget button to deliberately replace unapproved amounts; customer-wide group budgets still use the Recurring pay preview to avoid double counting. Set a fixed pay amount, or leave it blank as <b>Pay pending</b> for larger jobs. Click Save Assignment to save names and agreed pay to Supabase. This changes real job assignments, but does not send invitations or payments. Review pay before acceptance. Accepted assignments lock pay changes.</p></div>${payReviewNotice(jobs.filter(j=>j.scheduled_date===assignmentDate))}${dispatchDaySummary()}${dispatchCrewWorkload()}${dispatchAreaGroups()}${dispatchQuickPanel()}<div class="tools"><button onclick="assignmentChangeDate(dateAdd(assignmentDate,-1))">‹ Day</button><label>Date <input type="date" value="${assignmentDate}" onchange="assignmentChangeDate(this.value)"></label><button onclick="assignmentChangeDate(dateAdd(assignmentDate,1))">Day ›</button><span>${list.length} jobs</span><button onclick="dispatchRefreshAssignments()">Refresh saved assignments</button></div><div class="card"><div class="list">${list.map(j=>{initializePendingPropertyPay(j.id);const a=assignmentFor(j.id),entries=Object.entries(a.people);const p=propFor(j),propertyBudget=p&&pricingFor(p.customer_id,p.id),hasBudget=propertyBudget?.labor_budget!=null&&propertyBudget.labor_period==='visit';return `<div class="job" style="display:block"><div class="row"><div><b>${safe(j.service_type)}</b><div>${safe(nameFor(propFor(j)))} · ${safe(propFor(j)?.address||'No address')}</div><span class="muted">${safe(j.status||'Available')} · ${safe(j.scheduled_date)}</span></div><label style="min-width:200px">Add subcontractor<select aria-label="Assign subcontractor" onchange="assignmentAdd('${safe(j.id)}',this.value)"><option value="">Select person…</option>${contractorRoster.filter(n=>!a.people[n]).map(n=>`<option value="${safe(n)}">${safe(n)}</option>`).join('')}</select></label></div>${entries.map(([name,item])=>`<div class="row" style="margin-top:10px;padding:10px;background:#f3f6f2;border-radius:8px"><b>${safe(name)}</b><label>Agreed pay ($)<input aria-label="Pay for ${safe(name)}" type="number" min="0" step="0.01" placeholder="Pay pending" style="max-width:160px" value="${item.pay==null?'':item.pay}" onchange="assignmentPay('${safe(j.id)}','${safe(name)}',this.value)"></label><label>Approved <input type="checkbox" style="width:auto" ${item.approved?'checked':''} ${item.pay==null?'disabled':''} onchange="assignmentApprove('${safe(j.id)}','${safe(name)}',this.checked)"></label><button onclick="assignmentRemove('${safe(j.id)}','${safe(name)}')">Remove</button></div>`).join('')||'<p class="muted">No subcontractors assigned in this test.</p>'}${dispatchReplaceControl(j.id)}<div class="tools" style="margin-top:12px">${hasBudget?`<button onclick="useSavedPropertyBudget('${safe(j.id)}')">Use saved $${Number(propertyBudget.labor_budget).toFixed(2)} budget</button>`:''}<button class="primary" onclick="assignmentSave('${safe(j.id)}')">Save Assignment</button><span class="muted" id="assignment-save-status-${safe(j.id)}">Review or save changes</span></div></div>`}).join('')||'<p class="muted">No jobs on this date. Try November 23, 2026.</p>'}</div></div>`}
+function renderAssignments(){const list=jobs.filter(j=>j.scheduled_date===assignmentDate&&[j.service_type,nameFor(propFor(j)),propFor(j)?.address].join(' ').toLowerCase().includes(assignmentFilter.toLowerCase()));$('content').innerHTML=`<div class="row"><h2>Assign jobs & subcontractor pay</h2><span class="muted">OWNER TEST · Saves to Supabase (owner only)</span></div>${rosterSetupPanel()}<div class="card"><b>Job pay is separate from the customer price.</b><p>Choose one or more subcontractors per job. A saved property-level per-visit labor budget fills in pending pay and splits across the selected crew (before you save). Existing entered or approved pay is preserved; use the saved-budget button to deliberately replace unapproved amounts; customer-wide group budgets still use the Recurring pay preview to avoid double counting. Set a fixed pay amount, or leave it blank as <b>Pay pending</b> for larger jobs. Click Save Assignment to save names and agreed pay to Supabase. This changes real job assignments, but does not send invitations or payments. Review pay before acceptance. Accepted assignments lock pay changes.</p></div>${payReviewNotice(jobs.filter(j=>j.scheduled_date===assignmentDate))}${dispatchDaySummary()}${dispatchCrewWorkload()}${dispatchAreaGroups()}${dispatchQuickPanel()}<div class="tools"><button onclick="assignmentChangeDate(dateAdd(assignmentDate,-1))">‹ Day</button><label>Date <input type="date" value="${assignmentDate}" onchange="assignmentChangeDate(this.value)"></label><button onclick="assignmentChangeDate(dateAdd(assignmentDate,1))">Day ›</button><span>${list.length} jobs</span><button onclick="dispatchRefreshAssignments()">Refresh saved assignments</button></div><div class="card"><div class="list">${list.map(j=>{initializePendingPropertyPay(j.id);const a=assignmentFor(j.id),entries=Object.entries(a.people);const p=propFor(j),propertyBudget=p&&pricingFor(p.customer_id,p.id),hasBudget=propertyBudget?.labor_budget!=null&&propertyBudget.labor_period==='visit';return `<div class="job" style="display:block"><div class="row"><div><b>${safe(j.service_type)}</b><div>${safe(nameFor(propFor(j)))} · ${safe(propFor(j)?.address||'No address')}</div><span class="muted">${safe(j.status||'Available')} · ${safe(j.scheduled_date)}</span></div><label style="min-width:200px">Add subcontractor<select aria-label="Assign subcontractor" onchange="assignmentAdd('${safe(j.id)}',this.value)"><option value="">Select person…</option>${dbContractors.map(c=>c.name).filter(n=>!Object.hasOwn(a.people,n)).map(n=>`<option value="${safe(n)}">${safe(n)}</option>`).join('')}</select></label></div>${entries.map(([name,item])=>`<div class="row" style="margin-top:10px;padding:10px;background:#f3f6f2;border-radius:8px"><b>${safe(name)}</b><label>Agreed pay ($)<input aria-label="Pay for ${safe(name)}" type="number" min="0" step="0.01" placeholder="Pay pending" style="max-width:160px" value="${item.pay==null?'':item.pay}" data-worker="${safe(name)}" onchange="assignmentPay('${safe(j.id)}',this.dataset.worker,this.value)"></label><label>Approved <input type="checkbox" style="width:auto" ${item.approved?'checked':''} ${item.pay==null?'disabled':''} data-worker="${safe(name)}" onchange="assignmentApprove('${safe(j.id)}',this.dataset.worker,this.checked)"></label><button data-worker="${safe(name)}" onclick="assignmentRemove('${safe(j.id)}',this.dataset.worker)">Remove</button></div>`).join('')||'<p class="muted">No subcontractors assigned in this test.</p>'}${dispatchReplaceControl(j.id)}<div class="tools" style="margin-top:12px">${hasBudget?`<button onclick="useSavedPropertyBudget('${safe(j.id)}')">Use saved $${Number(propertyBudget.labor_budget).toFixed(2)} budget</button>`:''}<button class="primary" onclick="assignmentSave('${safe(j.id)}')">Save Assignment</button><span class="muted" id="assignment-save-status-${safe(j.id)}">Review or save changes</span></div></div>`}).join('')||'<p class="muted">No jobs on this date. Choose another day or schedule a visit in Calendar.</p>'}</div></div>`}
 
 // Saved recurring labor budgets. Owner-only Supabase table; never exposes customer prices to contractors.
 let rulesReady=false,allocationPending=false;
