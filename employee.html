@@ -69,7 +69,9 @@ async function loadRoute(){
  // allow an oversized IN clause or a truncated result to hide today's stops.
  const jobs=[];
  for(let i=0;i<ids.length;i+=100){
-  const result=await db.from('jobs').select('id,property_id,service_type,description,status,scheduled_date,route_stop_order').in('id',ids.slice(i,i+100)).eq('scheduled_date',date).order('route_stop_order',{ascending:true,nullsFirst:false});
+  let result;
+  try{result=await db.from('jobs').select('id,property_id,service_type,description,status,scheduled_date,route_stop_order').in('id',ids.slice(i,i+100)).eq('scheduled_date',date).order('route_stop_order',{ascending:true,nullsFirst:false})}
+  catch(err){if(request!==routeRequest||employee?.id!==workerId||$('date').value!==date)return;return status('Could not load jobs: '+(err?.message||'Network error'),true)}
   if(request!==routeRequest||employee?.id!==workerId||$('date').value!==date)return;
   if(result.error)return status('Could not load jobs: '+result.error.message,true);
   jobs.push(...(result.data||[]));
@@ -77,7 +79,9 @@ async function loadRoute(){
  const propIds=[...new Set(jobs.map(j=>j.property_id).filter(Boolean))];
  const props=[];
  for(let i=0;i<propIds.length;i+=100){
-  const result=await db.from('properties').select('id,property_name,address,city,state,zip_code').in('id',propIds.slice(i,i+100));
+  let result;
+  try{result=await db.from('properties').select('id,property_name,address,city,state,zip_code').in('id',propIds.slice(i,i+100))}
+  catch(err){if(request!==routeRequest||employee?.id!==workerId||$('date').value!==date)return;return status('Could not load job addresses: '+(err?.message||'Network error'),true)}
   if(request!==routeRequest||employee?.id!==workerId||$('date').value!==date)return;
   if(result.error)return status('Could not load job addresses: '+result.error.message,true);
   props.push(...(result.data||[]));
