@@ -5,9 +5,10 @@
 const URL_SUPA='https://novcnpbzdoqjjixrctuh.supabase.co';
 const PUBLIC_KEY='sb_publishable_0owhRNTaHOCLUNNl5YU6Iw_PPuLX3LZ';
 const client=window.supabase?.createClient(URL_SUPA,PUBLIC_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+const today=()=>{const d=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());return /^\d{4}-\d{2}-\d{2}$/.test(d)?d:new Date().toISOString().slice(0,10)};
 let billingInvoices=[],billingLoaded=false;let session=null,customers=[],properties=[],jobs=[],recurring=[],payRules=[],pricing=[],pricingReady=false,tab='calendar',month=today().slice(0,7),chosen=today(),search='',crewDay=today(),crewMoved={},crewOrder=[];
 const $=id=>document.getElementById(id),safe=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const today=()=>{const d=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());return /^\d{4}-\d{2}-\d{2}$/.test(d)?d:new Date().toISOString().slice(0,10)};
+
 const dateAdd=(s,days)=>{let d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10)};
 const show=(m,bad=false)=>{$('message').innerHTML=m?`<div class="${bad?'error':'ok'}">${safe(m)}</div>`:''};
 const dbError=e=>{console.error(e);show(e?.message||'Database request failed',true)};
