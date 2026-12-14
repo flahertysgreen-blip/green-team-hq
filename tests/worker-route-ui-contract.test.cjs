@@ -548,7 +548,7 @@ test('returning to employee route refreshes assignments without interrupting act
  assert.match(code,/document\.visibilityState==='visible'/);
  assert.match(code,/employee&&loadedRouteDate/);
  assert.match(code,/\$\('date'\)\.value===loadedRouteDate/);
- assert.match(code,/!activityPending\.size/);
+ assert.match(code,/if\(activityPending\.size\)\{refreshAfterActivity=true;return\}/);
  assert.match(code,/loadRoute\(\)/);
 });
 
