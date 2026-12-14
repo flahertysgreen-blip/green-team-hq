@@ -618,3 +618,15 @@ test('pending activity cleanup cannot re-enable buttons on an invalidated route'
  const activity=employee.slice(employee.indexOf("$('stops').addEventListener('click',async e=>"),employee.indexOf("$('printRoute').addEventListener"));
  assert.match(activity,/finally\{activityPending\.delete\(jobId\);buttons\.forEach\(x=>\{if\(x\.isConnected\)x\.disabled=\(!navigator\.onLine\|\|loadedRouteDate!==selectedDate\|\|employee\?\.id!==workerId\)\}\)/);
 });
+
+
+test('owner crew activity history is paged instead of silently capped at 1000 events',()=>{
+ const start=owner.indexOf('async function loadCrewActivity(){');
+ const end=owner.indexOf('async function crewRefreshActivity()',start);
+ const code=owner.slice(start,end);
+ assert.match(code,/for\(let offset=0;;offset\+=500\)/);
+ assert.match(code,/\.range\(offset,offset\+499\)/);
+ assert.match(code,/\.order\('created_at',\{ascending:false\}\)\.order\('id',\{ascending:false\}\)/);
+ assert.match(code,/if\(\(data\|\|\[\]\)\.length<500\)break/);
+ assert.doesNotMatch(code,/\.limit\(1000\)/);
+});
