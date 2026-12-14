@@ -182,7 +182,9 @@ async function scheduleArchive(buffer){
   let xml=packed;
   if(method===8){
    if(typeof DecompressionStream==='undefined')throw invalid();
-   const stream=new Blob([packed]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+   const stream=new ReadableStream({start(controller){
+    controller.enqueue(packed);controller.close();
+   }}).pipeThrough(new DecompressionStream('deflate-raw'));
    const reader=stream.getReader();
    xml=new Uint8Array(size);let pos=0;
    while(true){
