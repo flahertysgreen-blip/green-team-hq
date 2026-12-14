@@ -844,3 +844,38 @@ test('owner may withdraw pending offers with proposed pay but not approved or ac
  assert.equal(blocked({status:'Accepted',agreed_pay:30}),true);
  assert.equal(Boolean(blocked({status:'Offered',accepted_at:'2026-12-14'})),true);
 });
+
+test('owner recovery rejects stale sessions, handles missed events and preserves ordinary login',async()=>{
+ const source=owner.slice(owner.indexOf('async function startOwnerAuth('),owner.indexOf('\n(async()=>',owner.indexOf('async function startOwnerAuth(')));
+ async function run(initialRecoveryLink,callbackError,incomingRecoveryToken,event){
+  const session={access_token:'current'};
+  let listener,entered=false,message='';
+  const ctx={initialRecoveryLink,callbackError,incomingRecoveryToken,session:null,recoveringPassword:false,
+   client:{auth:{onAuthStateChange(fn){listener=fn},async getSession(){
+    if(event)listener(event,session);
+    return {data:{session}};
+   }}},displayAuth(){},show(m){message=m},enter(){entered=true},history:{replaceState(){}},window:{location:{pathname:'/'}}};
+  await vm.runInNewContext(source+'\nstartOwnerAuth()',ctx);
+  return [entered,ctx.recoveringPassword,message.includes('expired')];
+ }
+ assert.deepEqual(await run(true,false,'old'),[false,false,true]);
+ assert.deepEqual(await run(false,true,null),[false,false,true]);
+ assert.deepEqual(await run(true,false,'current'),[false,true,false]);
+ assert.deepEqual(await run(false,false,null,'PASSWORD_RECOVERY'),[false,true,false]);
+ assert.deepEqual(await run(false,false,null),[true,false,false]);
+});
+test('Thursday evening stays in the Florida payroll week in winter and summer',()=>{
+ const date=vm.runInNewContext('('+owner.match(/function payrollJobDate\(j\)\{[\s\S]*?\n\}/)[0]+')');
+ assert.equal(date({finished_at:'2026-12-11T04:59:00Z'}),'2026-12-10');
+ assert.equal(date({finished_at:'2026-07-10T03:59:00Z'}),'2026-07-09');
+ assert.equal(date({finished_at:'2026-07-10T04:00:00Z'}),'2026-07-10');
+ assert.equal(date({scheduled_date:'2026-07-09'}),'2026-07-09');
+});
+test('billing reconciliation counts only matching customer, pricing and month to the cent',()=>{
+ const balance=vm.runInNewContext('('+owner.match(/function billingDraftBalance\([^)]*\)\{[\s\S]*?\n\}/)[0]+')');
+ const p={id:'p',customer_id:'c',customer_price:'85.50'};
+ const d={pricing_id:'p',customer_id:'c',period:'2026-12',amount:'25.01'};
+ const drafts=[d,{...d,customer_id:'other'},{...d,period:'2026-11'},{...d,pricing_id:'other'}];
+ assert.equal(balance(p,d.period,drafts).due,60.49);
+ assert.equal(balance(p,d.period,[...drafts,{...d,amount:'61'}]).credit,0.51);
+});
