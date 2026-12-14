@@ -10,7 +10,7 @@
 <section id="app" class="hidden"><div class="card"><div class="row"><div><h2 id="welcome">My route</h2><p class="muted">Your assigned jobs and pending offers appear here. Offers cannot be marked started or completed until assigned. No billing or pay details.</p></div><button id="refresh" class="secondary">Refresh</button><button id="printRoute" class="secondary" type="button">Print route</button></div><label>Route date<input id="date" type="date"></label><div class="row"><button id="prev" class="secondary">Previous day</button><button id="today" class="secondary">Today</button><button id="next" class="secondary">Next day</button></div></div><div class="card"><h2>Assigned stops <span id="printedDate" class="muted"></span></h2><p id="routeSummary" class="muted" aria-live="polite"></p><small id="routeUpdated" class="muted"></small><div id="stops"></div></div></section></main>
 <script>
 'use strict';
-const db=window.supabase?.createClient('https://fwosqywzvxryapgcjpli.supabase.co','sb_publishable_422OkG64TXKAbvBNMLGIAA_AhJ0kyGq',{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+const db=window.supabase?.createClient('https://novcnpbzdoqjjixrctuh.supabase.co','sb_publishable_0owhRNTaHOCLUNNl5YU6Iw_PPuLX3LZ',{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const easternToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
