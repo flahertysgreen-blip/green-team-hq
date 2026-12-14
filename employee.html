@@ -17,7 +17,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const easternToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const addDays=(s,n)=>{const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
 const status=(s,error=false)=>{$('status').textContent=s;$('status').className=error?'error':'muted'};
-let employee=null;let recoveryMode=initialRecoveryLink;let routeRequest=0;let identityRequest=0;let loadedRouteDate=null;const activityPending=new Set();
+let employee=null;let recoveryMode=initialRecoveryLink;let routeRequest=0;let identityRequest=0;let loadedRouteDate=null;const activityPending=new Set();const offerPending=new Set();
 function display(){const active=!!employee;$('login').classList.toggle('hidden',active);$('app').classList.toggle('hidden',!active);$('signout').classList.toggle('hidden',!active);$('welcome').textContent=active?'My route · '+employee.name:'My route'}
 async function loadIdentity(){
  const identity=++identityRequest;routeRequest++;loadedRouteDate=null;employee=null;display();$('stops').textContent='';$('routeSummary').textContent='';$('routeUpdated').textContent='';$('printedDate').textContent='';$('printRoute').disabled=true;
@@ -144,15 +144,16 @@ $('signout').addEventListener('click',async()=>{identityRequest++;routeRequest++
 $('stops').addEventListener('click',async e=>{
  const b=e.target.closest('button[data-accept]');if(!b||!employee)return;
  const workerId=employee.id,day=$('date').value,assignmentId=b.dataset.accept;
+ if(offerPending.has(assignmentId))return;
  if(!assignmentId||!navigator.onLine||loadedRouteDate!==day)return status('Refresh your route before accepting.',true);
- b.disabled=true;
+ offerPending.add(assignmentId);b.disabled=true;
  try{
   const {data,error}=await db.rpc('green_team_worker_accept_offer',{p_assignment_id:assignmentId});
   if(employee?.id!==workerId||$('date').value!==day)return;
   if(error||!data){await loadRoute();return status('Could not accept offer: '+(error?.message||'Offer changed')+'. Route refreshed.',true)}
   await loadRoute();if(employee?.id===workerId&&$('date').value===day)status('Job accepted. You can now record work activity.');
  }catch(err){if(employee?.id===workerId)status('Could not accept offer: '+(err?.message||'Network error'),true)}
- finally{if(b.isConnected)b.disabled=false}
+ finally{offerPending.delete(assignmentId);if(b.isConnected)b.disabled=!navigator.onLine||loadedRouteDate!==day}
 });
 $('stops').addEventListener('click',async e=>{const b=e.target.closest('button[data-job][data-event]');if(!b||!employee)return;const jobId=b.dataset.job,eventType=b.dataset.event,workerId=employee.id,selectedDate=$('date').value,request=routeRequest;if(!['started','completed'].includes(eventType)||activityPending.has(jobId))return;if(!navigator.onLine)return status('You are offline. Reconnect and refresh your route before recording work.',true);if(loadedRouteDate!==selectedDate||!/^\d{4}-\d{2}-\d{2}$/.test(selectedDate))return status('Your selected route has changed. Refresh before recording work.',true);if(!confirm('Record '+eventType+' for this assigned job? This logs your work activity for the owner.'))return;activityPending.add(jobId);const buttons=[...$('stops').querySelectorAll('button[data-job]')].filter(x=>x.dataset.job===jobId);buttons.forEach(x=>x.disabled=true);try{const {data:prior,error:priorError}=await db.from('job_activity').select('event_type').eq('job_id',jobId).eq('contractor_id',workerId).order('created_at',{ascending:false}).order('id',{ascending:false}).limit(1);if(employee?.id!==workerId||$('date').value!==selectedDate||routeRequest!==request)return;if(priorError)return status('Could not verify previous activity: '+priorError.message,true);if(prior?.[0]?.event_type==='completed'||prior?.[0]?.event_type===eventType){await loadRoute();if(employee?.id!==workerId||$('date').value!==selectedDate)return;return status('This activity was already recorded. Your route has been refreshed.')}// Recheck the live assignment before writing: the owner may have
  // reassigned this stop after the route was displayed.
@@ -189,7 +190,7 @@ window.addEventListener('offline',()=>{
  loadedRouteDate=null;
  $('printRoute').disabled=true;
  $('routeUpdated').textContent='';
- $('stops').querySelectorAll('button[data-job]').forEach(button=>button.disabled=true);
+ $('stops').querySelectorAll('button[data-job],button[data-accept]').forEach(button=>button.disabled=true);
  status('Connection lost. Your route may be outdated; do not record work until you reconnect.',true);
 });
 window.addEventListener('online',()=>{
