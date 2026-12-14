@@ -318,3 +318,12 @@ test('employee ignores malformed assignment rows before building job ID queries'
  assert.match(employee,/visibleAssignments=\(assignments\|\|\[\]\)\.filter\(a=>a\.job_id&&/);
  assert.match(employee,/const ids=\[\.\.\.new Set\(visibleAssignments\.map\(a=>a\.job_id\)\)\]/);
 });
+
+test('owner crew roster pagination retains all active workers',()=>{
+ const begin=owner.indexOf('async function loadRealAssignments()');
+ const end=owner.indexOf('\nasync function ',begin+10);
+ const load=owner.slice(begin,end<0?undefined:end);
+ assert.match(load,/client\.from\('contractors'\)\.select\('id,name,active,user_id'\)\.eq\('active',true\)\.order\('id',\{ascending:true\}\)\.range\(offset,offset\+499\)/);
+ assert.match(load,/contractorRows\.push\(\.\.\.\(page\.data\|\|\[\]\)\)/);
+ assert.match(load,/dbContractors=contractorRows/);
+});
