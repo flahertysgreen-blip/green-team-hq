@@ -630,3 +630,16 @@ test('owner crew activity history is paged instead of silently capped at 1000 ev
  assert.match(code,/if\(\(data\|\|\[\]\)\.length<500\)break/);
  assert.doesNotMatch(code,/\.limit\(1000\)/);
 });
+
+
+test('owner progress counts exclude reassigned workers while preserving activity history',()=>{
+ const start=owner.indexOf('function crewActivitySummary(){');
+ const end=owner.indexOf('function crewExportActivityCsv()',start);
+ const code=owner.slice(start,end);
+ assert.match(code,/const active=new Set\(dbAssignments\.filter/);
+ assert.match(code,/\['assigned','accepted'\]/);
+ assert.match(code,/if\(active\.has\(key\)&&a\.event_type in counts\)/);
+ assert.match(code,/entries:entries\.slice\(0,20\)/);
+ assert.match(owner,/history below and CSV retain earlier workers' activity after reassignment/);
+ assert.doesNotMatch(owner,/Only the latest 1,000 activity events are loaded/);
+});
