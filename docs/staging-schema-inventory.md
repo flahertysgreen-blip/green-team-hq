@@ -28,3 +28,11 @@ These are **source-code references**, not a complete DDL specification. Schema c
 - [ ] Create synthetic owner/worker accounts and jobs only after access rules are verified.
 
 **Launch gate:** NO-GO until the staging schema, access policies, and all E01–E15 acceptance scenarios pass. No production data should be imported.
+
+## Read-only production metadata comparison (2026-12-13)
+
+A read-only `information_schema.columns` query on the existing Supabase project confirms eight of the ten referenced tables: `owner_accounts`, `jobs`, `service_pricing`, `customers`, `properties`, `job_activity`, `contractors`, `job_assignments`, and `invoices` (nine confirmed). **`recurring_pay_rules` was not found.** The source code references it, so its intended definition must be reviewed before migration.
+
+Production metadata also reports RLS enabled on 15 application tables, including `recurring_services`, `job_financials`, `job_offers`, `job_photos`, `contractor_pay`, and `estimates`. RLS enabled does not establish that individual policies are correct. **No customer rows were queried or copied.**
+
+**Next action:** review existing migration SQL and function definitions, reconcile missing `recurring_pay_rules`, then create a reviewed schema and authorization test plan for staging. Do not copy production policies without checking worker visibility and owner financial restrictions.
