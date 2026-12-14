@@ -760,3 +760,14 @@ test('employee duplicate assignments prefer actionable stop order over offered h
  assert.match(code,/priority\(a\)===priority\(previous\)&&hasOrder\(a\)&&!hasOrder\(previous\)/);
  assert.match(code,/assignmentByJob\.set\(a\.job_id,a\)/);
 });
+
+
+test('employee route summary separates cancelled stops from offers and work progress',()=>{
+ const start=employee.indexOf('const counts={notStarted:0,started:0,completed:0,offers:0,cancelled:0}');
+ const end=employee.indexOf("$('stops').innerHTML=",start);
+ const code=employee.slice(start,end);
+ assert.match(code,/\['cancelled','canceled'\]\.includes/);
+ assert.match(code,/counts\.cancelled\+\+;continue/);
+ assert.ok(code.indexOf('counts.cancelled++;continue')<code.indexOf('counts.offers++;continue'));
+ assert.match(code,/counts\.cancelled\+' cancelled'/);
+});
