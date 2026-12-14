@@ -139,6 +139,11 @@ $('stops').addEventListener('click',async e=>{const b=e.target.closest('button[d
  if(![...$('stops').querySelectorAll('button[data-job]')].some(x=>x.dataset.job===jobId)){await loadRoute();if(employee?.id===workerId&&$('date').value===selectedDate)status('This stop is no longer on your route. Your route has been refreshed.',true);return}
  const {error}=await db.from('job_activity').insert({job_id:jobId,contractor_id:workerId,event_type:eventType});if(employee?.id!==workerId||$('date').value!==selectedDate||routeRequest!==request)return;if(error){if(error.code==='23505'||error.code==='23514'){await loadRoute();if(employee?.id!==workerId||$('date').value!==selectedDate)return;return status('This job activity has already been recorded or the job was completed. Your route has been refreshed.',true)}return status('Could not save activity: '+error.message,true)}await loadRoute();if(employee?.id!==workerId||$('date').value!==selectedDate)return;status('Saved '+eventType+' activity for your job.')}catch(err){if(employee?.id===workerId&&$('date').value===selectedDate&&routeRequest===request)status('Could not save activity: '+(err?.message||'Unexpected error'),true)}finally{activityPending.delete(jobId);buttons.forEach(x=>{if(x.isConnected)x.disabled=false})}});
 $('printRoute').addEventListener('click',()=>{if(!employee)return status('Sign in to print your route.',true);if(!loadedRouteDate||loadedRouteDate!==$('date').value||!$('stops').querySelector('.stop'))return status('Wait for the selected route to finish loading before printing.',true);window.print()});
+// A worker returning to the route after switching apps should see the latest
+// owner assignments and job statuses rather than an old cached route.
+document.addEventListener('visibilitychange',()=>{
+ if(document.visibilityState==='visible'&&employee&&loadedRouteDate&&$('date').value===loadedRouteDate&&!activityPending.size)loadRoute();
+});
 $('refresh').addEventListener('click',loadRoute);$('date').addEventListener('change',loadRoute);
 $('prev').addEventListener('click',()=>{$('date').value=addDays($('date').value,-1);loadRoute()});
 $('next').addEventListener('click',()=>{$('date').value=addDays($('date').value,1);loadRoute()});
