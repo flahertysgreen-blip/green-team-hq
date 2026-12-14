@@ -58,12 +58,23 @@ async function loadRoute(){
  if(aError)return status('Could not load assignments: '+aError.message,true);
  const visibleAssignments=(assignments||[]).filter(a=>['offered','assigned','accepted'].includes(String(a.status||'').toLowerCase()));const ids=[...new Set(visibleAssignments.map(a=>a.job_id))];const actionable=new Set(visibleAssignments.filter(a=>['assigned','accepted'].includes(String(a.status).toLowerCase())).map(a=>a.job_id));
  if(!ids.length){$('stops').textContent='No assigned jobs for this date.';$('routeSummary').textContent='0 stops';return status('Route loaded.')}
- const {data:jobs,error:jError}=await db.from('jobs').select('id,property_id,service_type,description,status,scheduled_date,route_stop_order').in('id',ids).eq('scheduled_date',date).order('route_stop_order',{ascending:true,nullsFirst:false});
- if(request!==routeRequest||employee?.id!==workerId)return;
- if(jError)return status('Could not load jobs: '+jError.message,true);
- const propIds=[...new Set((jobs||[]).map(j=>j.property_id).filter(Boolean))];
- let props=[];
- if(propIds.length){const result=await db.from('properties').select('id,property_name,address,city,state,zip_code').in('id',propIds);if(request!==routeRequest||employee?.id!==workerId)return;if(result.error)return status('Could not load job addresses: '+result.error.message,true);props=result.data||[]}
+ // Split large historical assignment lists into bounded ID queries. Never
+ // allow an oversized IN clause or a truncated result to hide today's stops.
+ const jobs=[];
+ for(let i=0;i<ids.length;i+=100){
+  const result=await db.from('jobs').select('id,property_id,service_type,description,status,scheduled_date,route_stop_order').in('id',ids.slice(i,i+100)).eq('scheduled_date',date).order('route_stop_order',{ascending:true,nullsFirst:false});
+  if(request!==routeRequest||employee?.id!==workerId)return;
+  if(result.error)return status('Could not load jobs: '+result.error.message,true);
+  jobs.push(...(result.data||[]));
+ }
+ const propIds=[...new Set(jobs.map(j=>j.property_id).filter(Boolean))];
+ const props=[];
+ for(let i=0;i<propIds.length;i+=100){
+  const result=await db.from('properties').select('id,property_name,address,city,state,zip_code').in('id',propIds.slice(i,i+100));
+  if(request!==routeRequest||employee?.id!==workerId)return;
+  if(result.error)return status('Could not load job addresses: '+result.error.message,true);
+  props.push(...(result.data||[]));
+ }
  // Assignment-specific order takes precedence after migration; legacy shared order remains supported.
  const assignmentByJob=new Map(visibleAssignments.map(a=>[a.job_id,a]));
  const rank=j=>{
