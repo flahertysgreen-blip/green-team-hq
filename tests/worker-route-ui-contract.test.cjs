@@ -602,3 +602,13 @@ test('employee route loader fails closed while offline',()=>{
  assert.ok(loader.indexOf('loadedRouteDate=null')<loader.indexOf('if(!navigator.onLine)'));
  assert.ok(loader.indexOf('if(!navigator.onLine)')<loader.indexOf('async function readWorkerAssignments'));
 });
+
+
+test('connection loss invalidates in-flight activity validation before insert',()=>{
+ const offline=employee.slice(employee.indexOf("window.addEventListener('offline'"),employee.indexOf("window.addEventListener('online'"));
+ assert.match(offline,/routeRequest\+\+/);
+ const activity=employee.slice(employee.indexOf("$('stops').addEventListener('click',async e=>"),employee.indexOf("$('printRoute').addEventListener"));
+ const guard=activity.indexOf('if(!navigator.onLine||loadedRouteDate!==selectedDate||routeRequest!==request)');
+ const insert=activity.indexOf("db.from('job_activity').insert(");
+ assert.ok(guard>=0&&insert>guard,'stale or offline activity blocked before write');
+});
