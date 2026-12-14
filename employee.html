@@ -113,7 +113,8 @@ async function loadRoute(){
  const completedCount=orderedJobs.filter(j=>actionable.has(j.id)&&latest.get(j.id)==='completed').length;
  const canceledCount=orderedJobs.filter(j=>['cancelled','canceled'].includes(String(j.status||'').toLowerCase())).length;
  const offeredCount=orderedJobs.length-assignedCount-canceledCount;
- $('routeSummary').textContent=assignedCount+' assigned · '+completedCount+' completed'+(offeredCount?' · '+offeredCount+' offered':'')+(canceledCount?' · '+canceledCount+' canceled':'');
+ const remainingCount=Math.max(0,assignedCount-completedCount);
+ $('routeSummary').textContent=assignedCount+' assigned · '+completedCount+' completed · '+remainingCount+' remaining'+(offeredCount?' · '+offeredCount+' offered':'')+(canceledCount?' · '+canceledCount+' canceled':'');
  loadedRouteDate=date;$('printedDate').textContent='· '+date;$('printRoute').disabled=!orderedJobs.length;
  status('Route loaded · '+orderedJobs.length+' stop(s).');
 }
