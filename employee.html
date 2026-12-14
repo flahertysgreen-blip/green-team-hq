@@ -10,20 +10,21 @@
 <section id="app" class="hidden"><div class="card"><div class="row"><div><h2 id="welcome">My route</h2><p class="muted">Your assigned jobs and pending offers appear here. Offers cannot be marked started or completed until assigned. No billing or pay details.</p></div><button id="refresh" class="secondary">Refresh</button><button id="printRoute" class="secondary" type="button">Print route</button></div><label>Route date<input id="date" type="date"></label><div class="row"><button id="prev" class="secondary">Previous day</button><button id="today" class="secondary">Today</button><button id="next" class="secondary">Next day</button></div></div><div class="card"><h2>Assigned stops <span id="printedDate" class="muted"></span></h2><p id="routeSummary" class="muted" aria-live="polite"></p><small id="routeUpdated" class="muted"></small><div id="stops"></div></div></section></main>
 <script>
 'use strict';
+const initialRecoveryLink=new URLSearchParams(window.location.hash.slice(1)).get('type')==='recovery'||new URLSearchParams(window.location.search).get('type')==='recovery';
 const db=window.supabase?.createClient('https://novcnpbzdoqjjixrctuh.supabase.co','sb_publishable_0owhRNTaHOCLUNNl5YU6Iw_PPuLX3LZ',{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const easternToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const addDays=(s,n)=>{const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
 const status=(s,error=false)=>{$('status').textContent=s;$('status').className=error?'error':'muted'};
-let employee=null;let recoveryMode=false;let routeRequest=0;let identityRequest=0;let loadedRouteDate=null;const activityPending=new Set();
+let employee=null;let recoveryMode=initialRecoveryLink;let routeRequest=0;let identityRequest=0;let loadedRouteDate=null;const activityPending=new Set();
 function display(){const active=!!employee;$('login').classList.toggle('hidden',active);$('app').classList.toggle('hidden',!active);$('signout').classList.toggle('hidden',!active);$('welcome').textContent=active?'My route · '+employee.name:'My route'}
 async function loadIdentity(){
  const identity=++identityRequest;routeRequest++;loadedRouteDate=null;employee=null;display();$('stops').textContent='';$('routeSummary').textContent='';$('routeUpdated').textContent='';$('printedDate').textContent='';$('printRoute').disabled=true;
  if(!db)return status('Could not load the sign-in library. Check your connection.',true);
  const {data:auth,error:authError}=await db.auth.getUser();
  if(identity!==identityRequest)return;
- if(authError||!auth?.user)return status('Sign in to view your assigned route.');if(recoveryMode){$('login').classList.remove('hidden');$('app').classList.add('hidden');$('resetForm').classList.remove('hidden');return status('Choose a new password to finish account recovery.')}
+ if(authError||!auth?.user){if(recoveryMode){recoveryMode=false;$('resetForm').classList.add('hidden');return status('This reset link is expired or invalid. Request a fresh link when the email limit clears.',true)}return status('Sign in to view your assigned route.');}if(recoveryMode){$('login').classList.remove('hidden');$('app').classList.add('hidden');$('resetForm').classList.remove('hidden');return status('Choose a new password to finish account recovery.')}
  const {data,error}=await db.from('contractors').select('id,name').eq('user_id',auth.user.id).eq('active',true).maybeSingle();
  if(identity!==identityRequest)return;
  if(error)return status('Could not verify employee access: '+error.message,true);
