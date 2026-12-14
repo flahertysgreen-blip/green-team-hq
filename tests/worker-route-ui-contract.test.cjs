@@ -941,15 +941,32 @@ test('invoice review loads beyond 1000 records and discards partial results on f
 });
 test('payroll hides totals on load failure and flags unassigned completed work',()=>{
  const panel={};
- const ctx=vm.createContext({$:()=>panel,assignmentReady:false,assignmentDemo:{},
+ const ctx=vm.createContext({$:()=>panel,assignmentReady:false,assignmentDemo:{},dbAssignments:[],dbContractors:[],
   payrollPayday:()=> '2026-12-11',payrollPeriodForPayday:()=>({start:'2026-12-04',end:'2026-12-10'}),
   payrollJobDate:j=>j.scheduled_date,payrollDone:()=>true,payrollDateLabel:String,payrollCurrency:String,
   safe:String,propFor:j=>j,nameFor:()=> 'Test yard',jobs:[{id:'a',scheduled_date:'2026-12-09',service_type:'Mow'}]});
- vm.runInContext(owner.match(/function renderPayroll\(\)\{[\s\S]*?const payday=.*$/m)[0],ctx);
+ vm.runInContext(owner.slice(owner.indexOf('function renderPayroll(){'),owner.indexOf('</script>',owner.indexOf('function renderPayroll(){'))),ctx);
  ctx.renderPayroll();
  assert.match(panel.innerHTML,/Payroll unavailable/);
  assert.doesNotMatch(panel.innerHTML,/Approved test earnings/);
  ctx.assignmentReady=true;
  ctx.renderPayroll();
  assert.match(panel.innerHTML,/Review before payroll.*Test yard/);
+ ctx.assignmentDemo.a={people:{Draft:{pay:999,approved:true}}};
+ ctx.dbContractors=[{id:'crew-one',name:'Alex'},{id:'crew-two',name:'Alex'}];
+ ctx.dbAssignments=['crew-one','crew-two'].map((id,i)=>({job_id:'a',contractor_id:id,agreed_pay:i?15:25,pay_approved:true}));
+ ctx.renderPayroll();
+ assert.match(panel.innerHTML,/<b>40<\/b>/);
+ assert.match(panel.innerHTML,/Alex · crew-one/);
+ assert.match(panel.innerHTML,/Alex · crew-two/);
+ assert.doesNotMatch(panel.innerHTML,/999|Draft|Review before payroll/);
+});
+
+test('billing flags multiple invoices per visit without grouping unrelated unlinked invoices',()=>{
+ const notice=vm.runInNewContext('('+owner.slice(owner.indexOf('function invoiceOverlapNotice('),owner.indexOf('function renderBilling(){'))+')',{jobs:[],safe:String,billingMoney:String});
+ const records=[{id:'one',job_id:'visit',amount:35},{id:'two',job_id:'other'},{id:'three'},{id:'four'}];
+ assert.equal(notice(records),'');
+ const warning=notice([...records,{id:'five',job_id:'visit',amount:20,status:'paid'}]);
+ assert.match(warning,/one .*35.*five .*paid.*20/);
+ assert.doesNotMatch(warning,/three|four/);
 });
