@@ -441,7 +441,13 @@ async function loadCrewActivity(){
  const rows=[];
  // Page through the full history so older jobs do not disappear after 1,000 activity events.
  for(let offset=0;;offset+=500){
-  const {data,error}=await client.from('job_activity').select('id,job_id,contractor_id,event_type,created_at').order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499);
+  let data,error;
+  try{
+   ({data,error}=await client.from('job_activity').select('id,job_id,contractor_id,event_type,created_at').order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499));
+  }catch(err){
+   if(request!==crewActivityRequest)return;
+   crewActivity=[];show('Crew activity could not be loaded: '+(err?.message||'Network error'),true);return;
+  }
   // An earlier refresh must never overwrite a newer refresh's result.
   if(request!==crewActivityRequest)return;
   if(error){crewActivity=[];show('Crew activity could not be loaded: '+error.message,true);return}
