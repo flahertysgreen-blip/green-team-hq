@@ -357,3 +357,14 @@ test('employee pagination executes across 500-row boundary and rejects stale req
  assert.equal(stale.result.stale,true);
  assert.equal(stale.calls.length,1);
 });
+
+test('employee activity preflight rejects stale date and route before insert',()=>{
+ const begin=employee.indexOf("$('stops').addEventListener('click',async e=>");
+ const end=employee.indexOf("\n$('printRoute').addEventListener",begin);
+ assert.ok(begin>=0&&end>begin);
+ const code=employee.slice(begin,end);
+ assert.match(code,/selectedDate=\$\('date'\)\.value,request=routeRequest/);
+ const guard="if(employee?.id!==workerId||$('date').value!==selectedDate||routeRequest!==request)return;";
+ assert.ok(code.includes(guard));
+ assert.ok(code.indexOf(guard)<code.indexOf("db.from('job_activity').insert("));
+});
