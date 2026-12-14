@@ -300,7 +300,7 @@ test('employee status history loads all pages and keeps newest event per job',()
  assert.ok(begin>=0&&end>begin);
  assert.match(code,/for\(let i=0;i<jobs\.length;i\+=100\)/);
  assert.match(code,/for\(let offset=0;;offset\+=500\)/);
- assert.match(code,/\.order\('created_at',\{ascending:false\}\)\.order\('job_id',\{ascending:true\}\)\.range\(offset,offset\+499\)/);
+ assert.match(code,/\.order\('created_at',\{ascending:false\}\)\.order\('id',\{ascending:false\}\)\.range\(offset,offset\+499\)/);
  assert.match(code,/if\(!latest\.has\(a\.job_id\)\)latest\.set\(a\.job_id,a\.event_type\)/);
  assert.match(code,/if\(page\.error\)return status\('Could not load job activity:/);
 });
