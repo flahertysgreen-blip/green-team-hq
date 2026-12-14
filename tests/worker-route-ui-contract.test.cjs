@@ -419,7 +419,7 @@ test('employee verifies job still belongs to selected date before logging work',
  const end=employee.indexOf("\n$('printRoute').addEventListener",begin);
  const code=employee.slice(begin,end);
  const assignment=code.indexOf("db.from('job_assignments').select('status')");
- const scheduled=code.indexOf("db.from('jobs').select('id').eq('id',jobId).eq('scheduled_date',selectedDate).limit(1)");
+ const scheduled=code.indexOf("db.from('jobs').select('id,status').eq('id',jobId).eq('scheduled_date',selectedDate).limit(1)");
  const insert=code.indexOf("db.from('job_activity').insert(");
  assert.ok(assignment>=0&&scheduled>assignment&&insert>scheduled);
  assert.ok(code.indexOf('if(jobError)',scheduled)<insert);
