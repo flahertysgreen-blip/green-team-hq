@@ -501,7 +501,7 @@ test('canceled stops are excluded from offered route totals',()=>{
  const begin=employee.indexOf('const assignedCount=orderedJobs.filter(');
  const end=employee.indexOf("loadedRouteDate=date;",begin);
  const code=employee.slice(begin,end);
- assert.match(code,/\+canceledCount\?' · '\+canceledCount\+' canceled'/);
+ assert.ok(code.includes("(canceledCount?' · '+canceledCount+' canceled':'')"));
  const jobs=[{id:'assigned',status:'scheduled'},{id:'offer',status:'scheduled'},{id:'canceled',status:'canceled'}];
  const actionable=new Set(['assigned']);
  const canceled=jobs.filter(j=>['cancelled','canceled'].includes(j.status)).length;
