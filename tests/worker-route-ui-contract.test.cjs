@@ -473,3 +473,12 @@ test('employee route summary separates actionable, completed and offered stops',
  assert.match(code,/offeredCount=orderedJobs\.length-assignedCount/);
  assert.match(code,/\$\('routeSummary'\)\.textContent=/);
 });
+
+test('employee activity insert requires the stop to remain visible on the route',()=>{
+ const begin=employee.indexOf("$('stops').addEventListener('click',async e=>");
+ const code=employee.slice(begin);
+ const guard=code.indexOf("querySelectorAll('button[data-job]')].some(x=>x.dataset.job===jobId)");
+ const insert=code.indexOf("db.from('job_activity').insert(");
+ assert.ok(guard>=0&&insert>guard);
+ assert.ok(code.slice(guard,insert).includes("await loadRoute()"));
+});
