@@ -19,7 +19,7 @@ const status=(s,error=false)=>{$('status').textContent=s;$('status').className=e
 let employee=null;let recoveryMode=false;let routeRequest=0;let identityRequest=0;let loadedRouteDate=null;const activityPending=new Set();
 function display(){const active=!!employee;$('login').classList.toggle('hidden',active);$('app').classList.toggle('hidden',!active);$('signout').classList.toggle('hidden',!active);$('welcome').textContent=active?'My route · '+employee.name:'My route'}
 async function loadIdentity(){
- const identity=++identityRequest;routeRequest++;loadedRouteDate=null;employee=null;display();$('stops').textContent='';$('routeSummary').textContent='';$('printedDate').textContent='';$('printRoute').disabled=true;
+ const identity=++identityRequest;routeRequest++;loadedRouteDate=null;employee=null;display();$('stops').textContent='';$('routeSummary').textContent='';$('routeUpdated').textContent='';$('printedDate').textContent='';$('printRoute').disabled=true;
  if(!db)return status('Could not load the sign-in library. Check your connection.',true);
  const {data:auth,error:authError}=await db.auth.getUser();
  if(identity!==identityRequest)return;
