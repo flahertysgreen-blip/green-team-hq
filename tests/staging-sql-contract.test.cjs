@@ -1,0 +1,47 @@
+// Read-only staging SQL contract checks. Run: node --test tests/staging-sql-contract.test.cjs
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const root=path.resolve(__dirname,'..');
+const route=fs.readFileSync(path.join(root,'sql/staging-worker-route-order.sql'),'utf8');
+const pay=fs.readFileSync(path.join(root,'sql/staging-recurring-pay-rules.sql'),'utf8');
+const owner=fs.readFileSync(path.join(root,'index.html'),'utf8');
+const employee=fs.readFileSync(path.join(root,'employee.html'),'utf8');
+
+test('both browser entry points use the isolated staging project',()=>{
+  for(const [name,html] of [['owner',owner],['employee',employee]]){
+    assert.match(html,/novcnpbzdoqjjixrctuh\.supabase\.co/,name);
+    assert.doesNotMatch(html,/fwosqywzvxryapgcjpli\.supabase\.co/,name);
+  }
+});
+test('worker route migration requires owner authorization and atomic stale checks',()=>{
+  assert.match(route,/green_team_save_worker_route\s*\(/i);
+  assert.match(route,/auth\.uid\(\) is null/i);
+  assert.match(route,/public\.owner_accounts/i);
+  assert.match(route,/for update of a/i);
+  assert.match(route,/v_actual <> v_expected/i);
+  assert.match(route,/count\(distinct/i);
+  assert.match(route,/a\.status = v_row\.expected_status/i);
+  assert.match(route,/a\.route_stop_order is not distinct from v_row\.expected_order/i);
+  assert.match(route,/raise exception 'Stale or unauthorized assignment/i);
+  assert.match(route,/revoke all on function/i);
+  assert.doesNotMatch(route,/security definer/i);
+});
+test('pay rules are owner-only and validate customer-property association',()=>{
+  assert.match(pay,/create table if not exists public\.recurring_pay_rules/i);
+  assert.match(pay,/labor_budget numeric\(12,2\) not null check \(labor_budget >= 0\)/i);
+  assert.match(pay,/property_id uuid references public\.properties/i);
+  assert.match(pay,/p\.customer_id = new\.customer_id/i);
+  assert.match(pay,/enable row level security/i);
+  assert.match(pay,/create policy recurring_pay_rules_owner_only/i);
+  assert.match(pay,/public\.owner_accounts/i);
+  assert.match(pay,/revoke all on public\.recurring_pay_rules from public, anon/i);
+});
+test('staging SQL is not a production data copy',()=>{
+  for(const sql of [route,pay]){
+    assert.doesNotMatch(sql,/\b(copy\s+[^;]*from|insert\s+into\s+public\.customers|create\s+user)\b/i);
+    assert.match(sql,/\bbegin;/i);
+    assert.match(sql,/\bcommit;/i);
+  }
+});
