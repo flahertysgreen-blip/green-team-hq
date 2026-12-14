@@ -5,3 +5,9 @@ test('year-round biweekly recurrence advances exactly 14 calendar days',()=>{ass
 test('year-round weekly recurrence advances seven days',()=>{assert.equal(context.nextVisit('2026-12-13','weekly'),'2026-12-20');});
 test('monthly recurrence clamps end-of-month dates safely',()=>{assert.equal(context.nextVisit('2027-01-31','monthly'),'2027-02-28');assert.equal(context.nextVisit('2028-01-31','monthly'),'2028-02-29');});
 test('seasonal schedule switches winter to weekly summer cadence',()=>{assert.equal(context.nextVisit('2027-03-28','seasonal'),'2027-04-04');});
+
+test('new recurring schedules default to year-round biweekly without changing saved schedules',()=>{
+ assert.match(source,/\(r\?\.frequency\|\|'biweekly'\)===v/);
+ assert.match(source,/\['biweekly','Biweekly year-round'\]/);
+ assert.match(source,/Default: biweekly year-round/);
+});
