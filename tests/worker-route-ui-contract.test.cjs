@@ -1275,6 +1275,20 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
      const view=byId('content').textContent;
      if(errors.length||!view||last===view)throw new Error('Tab '+name+' '+errors.join(' '));
      last=view;
+     if(name==='Launch'){
+      const transfer=new DataTransfer();
+      const data='customer,lawn_buddy_customer_id,property_address,service,lawn_buddy_date,scheduled_date,amount_as_listed,entry_type,review_note\n'+
+       'Mock,one,10 Example St,Mow,Today,,$0.00,Job,\nMock,one,20 Example St,Mow,Today,,$0.00,Estimate,';
+      transfer.items.add(new File([data],'check.csv',{type:'text/csv'}));
+      const input=byId('reviewInput');input.files=transfer.files;input.dispatchEvent(new Event('change'));
+      for(let retry=0;retry<12&&!byId('reviewOutput').querySelector('button');retry++)await turn();
+      const output=byId('reviewOutput');
+      if(!output.textContent.includes('Confirm relative date'))throw new Error('Missing review reason '+output.textContent);
+      [...output.querySelectorAll('button')].find(b=>b.textContent.includes('Estimates')).click();
+      if(!output.textContent.includes('20 Example St')||output.textContent.includes('10 Example St'))throw new Error('Estimate isolation failed');
+      [...byId('content').querySelectorAll('button')].find(b=>b.textContent==='Clear preview').click();
+      if(byId('reviewOutput').textContent)throw new Error('Preview not cleared');
+     }
      if(name==='Payroll'){
       const date=byId('content').querySelector('input[type="date"]');
       date.value='2026-12-17';date.dispatchEvent(new Event('change'));
@@ -1311,4 +1325,62 @@ test('launch checklist requires every active crew login and excludes closed or d
  ctx.dbContractors[0].active=false;assert.equal(ctx.launchCrewState('j'),'unlinked');
  ctx.dbAssignments.forEach(a=>a.status='Declined');assert.equal(ctx.launchCrewState('j'),'unassigned');
  ctx.assignmentReady=false;assert.equal(ctx.launchCrewState('j'),'unavailable');
+});
+
+function fileReviewContext(){
+ const elements={reviewOutput:{innerHTML:'',textContent:''}};
+ const ctx=vm.createContext({ownerVerified:true,ownerEpoch:1,customers:[],properties:[],jobs:[],
+  today:()=> '2026-12-14',$:id=>elements[id],safe:v=>String(v??'').replaceAll('<','&lt;').replaceAll('>','&gt;')});
+ const source=owner.slice(owner.indexOf('const reviewFields='),owner.indexOf('function launchCrewState('));
+ assert.doesNotMatch(source,/\b(?:fetch|localStorage|sessionStorage|client\.|XMLHttpRequest|sendBeacon)\b/);
+ vm.runInContext(source+owner.slice(owner.indexOf('function billingCsvCell('),owner.indexOf('function billingPaymentDraftCsv(')),ctx);
+ return ctx;
+}
+const reviewHeading='customer,lawn_buddy_customer_id,property_address,service,lawn_buddy_date,scheduled_date,amount_as_listed,entry_type,review_note';
+const fixtureRow='Sample,external-1,121 Example St,Mow,"Mon, 12/14/2026",2026-12-14,$0.00,Job,';
+test('owner local file review parses UTF-8, quoted names, newlines and doubled quotes',()=>{
+ const c=fileReviewContext();
+ const csv='\uFEFF'+reviewHeading+'\r\n'+fixtureRow.replace('Sample','"Sample, ""LLC"""')+'"Check\naddress"';
+ const records=c.parseReviewCsv(csv);
+ assert.equal(records[0].customer,'Sample, "LLC"');assert.equal(records[0].review_note,'Check\naddress');
+ assert.throws(()=>c.parseReviewCsv('x\n1'),/Missing columns/);
+ assert.throws(()=>c.parseReviewCsv(reviewHeading+'\n'+fixtureRow+'"'),/closing quote/);
+ assert.throws(()=>c.parseReviewCsv(reviewHeading+'\n'+fixtureRow+',oops'),/column count/);
+ assert.throws(()=>c.parseReviewCsv(reviewHeading+',service\n'+fixtureRow+',x'),/Duplicate column/);
+});
+test('CSV review separates estimates, exact duplicates, mixed visits, holidays and unknown dates',()=>{
+ const c=fileReviewContext(),base=c.parseReviewCsv(reviewHeading+'\n'+fixtureRow)[0];
+ const list=[base,{...base},{...base,service:'Shrubs'},{...base,entry_type:'Estimate'},
+  {...base,scheduled_date:'',lawn_buddy_date:'Today'},
+  {...base,scheduled_date:'2026-12-25',lawn_buddy_date:'Fri, 12/25/2026'},
+  {...base,scheduled_date:'2027-02-29'},{...base,property_address:'Example Ave'},
+  {...base,property_address:'50 Test Ave'},{...base,property_address:'30 Test Ave',amount_as_listed:'$60.00'}];
+ const rows=c.reviewPlan(list.map((r,i)=>({...r,number:i+2})),c,c.today());
+ assert.equal(c.reviewSubset(rows,'hold').length,7);
+ assert.equal(c.reviewSubset(rows,'candidate').length,2);
+ assert.equal(c.reviewSubset(rows,'estimate').length,1);
+ assert.equal(c.reviewSubset(rows,'amount').length,8);
+ assert.match(rows[0].reasons.join(),/duplicate/);assert.match(rows[2].reasons.join(),/Multiple services/);
+ assert.match(rows[4].reasons.join(),/relative/);assert.match(rows[5].reasons.join(),/holiday/);
+ assert.match(rows[6].reasons.join(),/invalid date/);assert.match(rows[7].reasons.join(),/street number/);
+ assert.equal(rows[8].hasAmount,false);assert.equal(rows[9].hasAmount,true);
+});
+test('review compares address and date with existing HQ stops and guards spreadsheet cells',()=>{
+ const c=fileReviewContext(),records=c.parseReviewCsv(reviewHeading+'\n'+fixtureRow);
+ c.customers=[{id:'c',name:'Other customer'}];c.properties=[{id:'p',customer_id:'c',address:'121  EXAMPLE St.'}];
+ c.jobs=[{id:'j',property_id:'p',scheduled_date:'2026-12-14'}];
+ const rows=c.reviewPlan(records,c,c.today());
+ assert.match(rows[0].reasons.join(),/already in HQ/);assert.match(rows[0].reasons.join(),/customer/);
+ rows[0].customer='=unsafe';assert.ok(c.reviewCsv(rows).includes('"\'=unsafe"'));
+});
+test('local preview escapes markup and drops file reads that finish after owner sign-out',async()=>{
+ const c=fileReviewContext();let resolve;
+ const file={size:500,name:'<image>.csv',text:async()=>reviewHeading+'\n'+fixtureRow.replace('Sample','<script>')};
+ await c.readReviewFile({files:[file]});
+ assert.doesNotMatch(c.reviewResults(),/<script>|<image>/);
+ assert.match(c.reviewResults(),/&lt;script&gt;/);
+ const delayed=c.readReviewFile({files:[{...file,text:()=>new Promise(r=>{resolve=r})}]});
+ c.clearFileReview();c.ownerVerified=false;c.ownerEpoch++;
+ resolve(await file.text());await delayed;c.ownerVerified=true;
+ assert.equal(c.reviewResults(),'');
 });
