@@ -370,14 +370,14 @@ test('employee activity preflight rejects stale date and route before insert',()
  assert.match(code,/selectedDate=\$\('date'\)\.value,request=routeRequest/);
  const guard="if(employee?.id!==workerId||$('date').value!==selectedDate||routeRequest!==request)return;";
  assert.ok(code.includes(guard));
- assert.ok(code.indexOf(guard)<code.indexOf("db.from('job_activity').insert("));
+ assert.ok(code.indexOf(guard)<code.indexOf("db.rpc('green_team_record_worker_activity',"));
 });
 
 test('employee activity save ignores late responses after route switch',()=>{
  const begin=employee.indexOf("$('stops').addEventListener('click',async e=>");
  const end=employee.indexOf("\n$('printRoute').addEventListener",begin);
  const code=employee.slice(begin,end);
- const insert=code.indexOf("db.from('job_activity').insert(");
+ const insert=code.indexOf("db.rpc('green_team_record_worker_activity',");
  const guard="if(employee?.id!==workerId||$('date').value!==selectedDate||routeRequest!==request)return;";
  assert.ok(insert>=0);
  assert.ok(code.indexOf(guard,insert)>insert);
@@ -400,7 +400,7 @@ test('employee cannot record work from a route loaded for another date',()=>{
  const guard="loadedRouteDate!==selectedDate";
  assert.ok(code.includes(guard));
  assert.ok(code.indexOf(guard)<code.indexOf("confirm('Record "));
- assert.ok(code.indexOf(guard)<code.indexOf("db.from('job_activity').insert("));
+ assert.ok(code.indexOf(guard)<code.indexOf("db.rpc('green_team_record_worker_activity',"));
 });
 
 test('employee rechecks active assignment before recording job activity',()=>{
@@ -408,7 +408,7 @@ test('employee rechecks active assignment before recording job activity',()=>{
  const end=employee.indexOf("\n$('printRoute').addEventListener",begin);
  const code=employee.slice(begin,end);
  const verify=code.indexOf("db.from('job_assignments').select('status').eq('contractor_id',workerId).eq('job_id',jobId).in('status',['assigned','accepted']).limit(1)");
- const insert=code.indexOf("db.from('job_activity').insert(");
+ const insert=code.indexOf("db.rpc('green_team_record_worker_activity',");
  assert.ok(verify>=0&&insert>verify);
  assert.ok(code.indexOf('if(!currentAssignment?.length)',verify)<insert);
  assert.ok(code.indexOf('if(assignmentError)',verify)<insert);
@@ -420,7 +420,7 @@ test('employee verifies job still belongs to selected date before logging work',
  const code=employee.slice(begin,end);
  const assignment=code.indexOf("db.from('job_assignments').select('status')");
  const scheduled=code.indexOf("db.from('jobs').select('id,status').eq('id',jobId).eq('scheduled_date',selectedDate).limit(1)");
- const insert=code.indexOf("db.from('job_activity').insert(");
+ const insert=code.indexOf("db.rpc('green_team_record_worker_activity',");
  assert.ok(assignment>=0&&scheduled>assignment&&insert>scheduled);
  assert.ok(code.indexOf('if(jobError)',scheduled)<insert);
  assert.ok(code.indexOf('if(!scheduledJob?.length)',scheduled)<insert);
@@ -479,7 +479,7 @@ test('employee activity insert requires the stop to remain visible on the route'
  const begin=employee.indexOf("$('stops').addEventListener('click',async e=>");
  const code=employee.slice(begin);
  const guard=code.indexOf("querySelectorAll('button[data-job]')].some(x=>x.dataset.job===jobId)");
- const insert=code.indexOf("db.from('job_activity').insert(");
+ const insert=code.indexOf("db.rpc('green_team_record_worker_activity',");
  assert.ok(guard>=0&&insert>guard);
  assert.ok(code.slice(guard,insert).includes("await loadRoute()"));
 });
@@ -492,7 +492,7 @@ test('canceled jobs cannot be acted on and are clearly labeled',()=>{
  assert.match(employee,/Canceled · Work activity is disabled for this stop/);
  const activity=employee.slice(employee.indexOf("$('stops').addEventListener('click',async e=>"));
  const check=activity.indexOf("['cancelled','canceled'].includes(String(scheduledJob[0].status");
- const insert=activity.indexOf("db.from('job_activity').insert(");
+ const insert=activity.indexOf("db.rpc('green_team_record_worker_activity',");
  assert.ok(check>=0&&insert>check);
  assert.ok(activity.includes("select('id,status').eq('id',jobId).eq('scheduled_date',selectedDate)"));
 });
@@ -577,7 +577,7 @@ test('employee cannot begin a work activity while offline',()=>{
  const activity=employee.slice(start,end);
  const guard=activity.indexOf("if(!navigator.onLine)return status('You are offline. Reconnect and refresh your route before recording work.',true)");
  const confirmation=activity.indexOf("if(!confirm('Record '");
- const insertion=activity.indexOf("db.from('job_activity').insert(");
+ const insertion=activity.indexOf("db.rpc('green_team_record_worker_activity',");
  assert.ok(guard>=0&&confirmation>guard&&insertion>confirmation);
 });
 
@@ -609,7 +609,7 @@ test('connection loss invalidates in-flight activity validation before insert',(
  assert.match(offline,/routeRequest\+\+/);
  const activity=employee.slice(employee.indexOf("$('stops').addEventListener('click',async e=>"),employee.indexOf("$('printRoute').addEventListener"));
  const guard=activity.indexOf('if(!navigator.onLine||loadedRouteDate!==selectedDate||routeRequest!==request)');
- const insert=activity.indexOf("db.from('job_activity').insert(");
+ const insert=activity.indexOf("db.rpc('green_team_record_worker_activity',");
  assert.ok(guard>=0&&insert>guard,'stale or offline activity blocked before write');
 });
 
