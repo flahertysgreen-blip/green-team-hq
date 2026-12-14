@@ -58,7 +58,9 @@ async function loadRoute(){
  const {data:assignments,error:aError}=assignmentResult;
  if(request!==routeRequest||employee?.id!==workerId)return;
  if(aError)return status('Could not load assignments: '+aError.message,true);
- const visibleAssignments=(assignments||[]).filter(a=>['offered','assigned','accepted'].includes(String(a.status||'').toLowerCase()));const ids=[...new Set(visibleAssignments.map(a=>a.job_id))];const actionable=new Set(visibleAssignments.filter(a=>['assigned','accepted'].includes(String(a.status).toLowerCase())).map(a=>a.job_id));
+ const visibleAssignments=(assignments||[]).filter(a=>a.job_id&&['offered','assigned','accepted'].includes(String(a.status||'').toLowerCase()));
+ const ids=[...new Set(visibleAssignments.map(a=>a.job_id))];
+ const actionable=new Set(visibleAssignments.filter(a=>['assigned','accepted'].includes(String(a.status).toLowerCase())).map(a=>a.job_id));
  if(!ids.length){$('stops').textContent='No assigned jobs for this date.';$('routeSummary').textContent='0 stops';return status('Route loaded.')}
  // Split large historical assignment lists into bounded ID queries. Never
  // allow an oversized IN clause or a truncated result to hide today's stops.
