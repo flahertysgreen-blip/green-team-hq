@@ -32,7 +32,7 @@ async function requestPasswordReset(){
   if(error){
    if(error.status!==429&&error.code!=='over_email_send_rate_limit')return dbError(error);
    cooldown=true;
-   return show('Too many reset requests. Check your inbox for the latest link or wait before requesting another.',true);
+   return show('Too many reset requests. No email was sent this time. Check your inbox and spam for the newest link. If needed, wait an hour before trying again.',true);
   }
   cooldown=true;
   show('Open the newest reset email on this device. Check your spam folder before requesting another.');
@@ -1233,10 +1233,22 @@ async function applyPayAllocation(){
 }
 
 
+let invoiceRequest=0;
 async function loadBilling(){
- const {data,error}=await client.from('invoices').select('id,customer_id,job_id,amount,status,due_date,paid_at').limit(1000);
- billingLoaded=!error;billingInvoices=error?[]:data||[];
- if(error)console.warn('Billing preview:',error.message);
+ const request=++invoiceRequest;
+ billingLoaded=false;billingInvoices=[];
+ const rows=[];
+ try{
+  for(let offset=0;;offset+=500){
+   const {data,error}=await client.from('invoices').select('id,customer_id,job_id,amount,status,due_date,paid_at')
+    .order('id',{ascending:true}).range(offset,offset+499);
+   if(request!==invoiceRequest)return;
+   if(error||!Array.isArray(data))throw error||new Error('Missing invoice data');
+   rows.push(...data);
+   if(data.length<500)break;
+  }
+  billingInvoices=rows;billingLoaded=true;
+ }catch(error){console.warn('Billing preview:',error.message)}
 }
 let billingDayFilter='all',billingNameFilter='',billingCycleDay='1',billingCycleMonth=today().slice(0,7);
 let billingConfirmed={};
@@ -1392,7 +1404,8 @@ function billingPaymentDraftTable(){
 function renderBilling(){
  const monthly=pricing.filter(p=>p.active!==false&&p.price_period==='monthly'&&p.customer_price!=null);
  const visible=monthly.filter(r=>{const c=customers.find(x=>x.id===r.customer_id);const p=properties.find(x=>x.id===r.property_id);return (billingNameFilter===''||[c?.name,p?.address].join(' ').toLowerCase().includes(billingNameFilter.toLowerCase()))});
- const visit=jobs.filter(j=>payrollDone(j)&&!billingInvoices.some(i=>i.job_id===j.id)).map(j=>({j,p:propFor(j)})).filter(x=>{const r=x.p&&pricingFor(x.p.customer_id,x.p.id);return r?.price_period==='visit'&&r.customer_price!=null});
+ const linkedJobs=new Set(billingInvoices.map(i=>i.job_id));
+ const visit=(!billingLoaded||!pricingReady?[]:jobs).filter(j=>payrollDone(j)&&!linkedJobs.has(j.id)).map(j=>({j,p:propFor(j)})).filter(x=>{const r=x.p&&pricingFor(x.p.customer_id,x.p.id);return r?.price_period==='visit'&&r.customer_price!=null});
  const sum=visible.reduce((v,r)=>v+Number(r.customer_price||0),0);
  const rows=visible.map(r=>{const c=customers.find(x=>x.id===r.customer_id),p=properties.find(x=>x.id===r.property_id);return '<tr><td>'+safe(c?.name||'Unknown')+'</td><td>'+safe(p?.address||'Customer-wide')+'</td><td>'+billingMoney(r.customer_price)+'</td><td><b>Not imported</b></td><td><input type="checkbox" style="width:auto" aria-label="Verified against Lawn Buddy" data-id="'+safe(r.id)+'" '+(billingConfirmed[r.id]?'checked':'')+' onchange="billingToggleConfirmed(this.dataset.id,this.checked)"></td><td><button data-customer="'+safe(r.customer_id)+'" onclick="billingReceiptDraft(this.dataset.customer)">Cash receipt draft</button> <button data-customer="'+safe(r.customer_id)+'" data-pricing="'+safe(r.id)+'" onclick="billingDraftPayment(this.dataset.customer,this.dataset.pricing)">Payment draft</button></td></tr>'}).join('');
  const visitRows=visit.map(({j,p})=>'<tr><td>'+safe(nameFor(p))+' · '+safe(j.service_type)+'</td><td>'+safe(payrollJobDate(j))+'</td><td>'+billingMoney(pricingFor(p.customer_id,p.id).customer_price)+'</td></tr>').join('');
@@ -1403,8 +1416,8 @@ function renderBilling(){
  '<div class="card"><div class="row"><h3>Monthly pricing records ('+visible.length+')</h3><b>'+billingMoney(sum)+' listed monthly</b></div><div class="tools"><input id="billingCustomerSearch" aria-label="Filter billing customers" placeholder="Search customer or property" value="'+safe(billingNameFilter)+'" oninput="billingFilterName(this.value)"></div><p class="muted">Total is a pricing inventory only; not expected collections or invoices due. Billing-day filtering will be enabled after dates are verified.</p><table><tr><th>Customer</th><th>Property</th><th>Monthly price</th><th>Billing day</th><th>Review</th><th>Manual reconciliation</th></tr>'+ (rows||'<tr><td colspan="6">No matching monthly prices.</td></tr>')+'</table></div>'+
  billingPaymentDraftTable()+
  billingDraftReconciliation()+
- '<div class="card"><h3>Completed per-visit jobs without linked invoices ('+visit.length+')</h3><p class="muted">Potential invoices only; check Lawn Buddy for payments and unlinked invoices first.</p><table><tr><th>Customer / job</th><th>Completion</th><th>Price</th></tr>'+(visitRows||'<tr><td colspan="3">No candidates.</td></tr>')+'</table></div>'+
- '<div class="card"><h3>Existing HQ invoices ('+billingInvoices.length+')</h3>'+(billingLoaded?'':'<p class="error">Invoice data unavailable.</p>')+'<table><tr><th>Customer</th><th>Amount</th><th>Due</th><th>Status</th></tr>'+(invoiceRows||'<tr><td colspan="4">No invoices recorded.</td></tr>')+'</table></div>';
+ (!billingLoaded||!pricingReady?'<div class="card error">Billing review paused. Reload to verify invoices and pricing before billing any visits.</div>':'<div class="card"><h3>Completed per-visit jobs without linked invoices ('+visit.length+')</h3><p class="muted">Potential invoices only; check Lawn Buddy for payments and unlinked invoices first.</p><table><tr><th>Customer / job</th><th>Completion</th><th>Price</th></tr>'+(visitRows||'<tr><td colspan="3">No candidates.</td></tr>')+'</table></div>')+
+ (!billingLoaded?'<div class="card error">Invoice history unavailable. Reload to try again.</div>':'<div class="card"><h3>Existing HQ invoices ('+billingInvoices.length+')</h3>'+'<table><tr><th>Customer</th><th>Amount</th><th>Due</th><th>Status</th></tr>'+(invoiceRows||'<tr><td colspan="4">No invoices recorded.</td></tr>')+'</table></div>');
 }
 
 function payrollJobDate(j){
@@ -1413,5 +1426,10 @@ function payrollJobDate(j){
  return Number.isNaN(finished.getTime())?'':finished.toLocaleDateString('en-CA',{timeZone:'America/New_York'});
 }
 function payrollDone(j){return String(j.status||'').toLowerCase()==='completed'||!!j.finished_at}
-function renderPayroll(){const payday=payrollPayday(),range=payrollPeriodForPayday(payday);const completed=jobs.filter(j=>payrollDone(j)&&payrollJobDate(j)>=range.start&&payrollJobDate(j)<=range.end);const rows=completed.flatMap(j=>Object.entries(assignmentDemo[j.id]?.people||{}).map(([name,entry])=>({j,name,...entry})));const approved=rows.filter(r=>r.approved&&r.pay!=null);const sum=approved.reduce((a,r)=>a+r.pay,0);const names=[...new Set(approved.map(r=>r.name))];$('content').innerHTML=`<div class="row"><h2>Friday payroll · owner preview</h2><span class="muted">OWNER TEST · No payments sent</span></div><div class="card"><b>Payroll rule:</b> Work completed Friday–Thursday is paid the following morning, Friday. This preview uses completion timestamps when present; otherwise completed-job scheduled dates. Pay assignments are stored in Supabase.</div><div class="tools"><button onclick="payrollChangePayday(dateAdd('${payday}',-7))">‹ Previous payday</button><label>Friday payday <input type="date" value="${payday}" onchange="payrollChangePayday(this.value)"></label><button onclick="payrollChangePayday(dateAdd('${payday}',7))">Next payday ›</button></div><div class="card"><div class="row"><div><b>Work period: ${payrollDateLabel(range.start)} – ${payrollDateLabel(range.end)}</b><p class="muted">Payday: ${payrollDateLabel(payday)}</p></div><div><b>${payrollCurrency(sum)}</b><div class="muted">Approved test earnings</div></div></div><p>${completed.length} completed jobs · ${rows.length} subcontractor pay entries · ${rows.filter(r=>r.pay==null).length} pay pending · ${rows.filter(r=>r.pay!=null&&!r.approved).length} awaiting approval</p></div><div class="card"><h3>Pay by subcontractor</h3>${names.map(name=>`<div class="row"><b>${safe(name)}</b><b>${payrollCurrency(approved.filter(r=>r.name===name).reduce((a,r)=>a+r.pay,0))}</b></div>`).join('')||'<p class="muted">No approved earnings for this period. Assign pay under “Assign jobs & pay”; only completed jobs count toward payroll.</p>'}</div><div class="card"><h3>Completed jobs in pay period</h3>${completed.map(j=>`<div class="job"><div><b>${safe(j.service_type)}</b><div>${safe(nameFor(propFor(j)))} · ${safe(payrollJobDate(j))}</div></div><span class="muted">${Object.entries(assignmentDemo[j.id]?.people||{}).map(([n,p])=>safe(n)+': '+(p.pay==null?'Pay pending':payrollCurrency(p.pay))+(p.approved?' ✓':' (not approved)')).join(' · ')||'No pay assigned'}</span></div>`).join('')||'<p class="muted">No completed jobs in this period. Scheduled or available jobs are not payable until completed.</p>'}</div>`}
+function renderPayroll(){
+ if(!assignmentReady){
+  $('content').innerHTML='<div class="card error">Payroll unavailable. Reload assignments and pay before reviewing totals.</div>';
+  return;
+ }
+ const payday=payrollPayday(),range=payrollPeriodForPayday(payday);const completed=jobs.filter(j=>payrollDone(j)&&payrollJobDate(j)>=range.start&&payrollJobDate(j)<=range.end);const missing=completed.filter(j=>!Object.keys(assignmentDemo[j.id]?.people||{}).length);const rows=completed.flatMap(j=>Object.entries(assignmentDemo[j.id]?.people||{}).map(([name,entry])=>({j,name,...entry})));const approved=rows.filter(r=>r.approved&&r.pay!=null);const sum=approved.reduce((a,r)=>a+r.pay,0);const names=[...new Set(approved.map(r=>r.name))];$('content').innerHTML=`<div class="row"><h2>Friday payroll · owner preview</h2><span class="muted">OWNER TEST · No payments sent</span></div><div class="card"><b>Payroll rule:</b> Work completed Friday–Thursday is paid the following morning, Friday. This preview uses completion timestamps when present; otherwise completed-job scheduled dates. Pay assignments are stored in Supabase.</div><div class="tools"><button onclick="payrollChangePayday(dateAdd('${payday}',-7))">‹ Previous payday</button><label>Friday payday <input type="date" value="${payday}" onchange="payrollChangePayday(this.value)"></label><button onclick="payrollChangePayday(dateAdd('${payday}',7))">Next payday ›</button></div><div class="card"><div class="row"><div><b>Work period: ${payrollDateLabel(range.start)} – ${payrollDateLabel(range.end)}</b><p class="muted">Payday: ${payrollDateLabel(payday)}</p></div><div><b>${payrollCurrency(sum)}</b><div class="muted">Approved test earnings</div></div></div><p>${completed.length} completed jobs · ${rows.length} subcontractor pay entries · ${rows.filter(r=>r.pay==null).length} pay pending · ${rows.filter(r=>r.pay!=null&&!r.approved).length} awaiting approval</p></div>${missing.length?'<div class="card error"><b>Review before payroll</b><p>These completed jobs have no crew assignment and contribute nothing to pay totals.</p>'+missing.map(j=>'<div>'+safe(payrollJobDate(j))+' · '+safe(nameFor(propFor(j)))+' · '+safe(j.service_type)+'</div>').join('')+'</div>':''}<div class="card"><h3>Pay by subcontractor</h3>${names.map(name=>`<div class="row"><b>${safe(name)}</b><b>${payrollCurrency(approved.filter(r=>r.name===name).reduce((a,r)=>a+r.pay,0))}</b></div>`).join('')||'<p class="muted">No approved earnings for this period. Assign pay under “Assign jobs & pay”; only completed jobs count toward payroll.</p>'}</div><div class="card"><h3>Completed jobs in pay period</h3>${completed.map(j=>`<div class="job"><div><b>${safe(j.service_type)}</b><div>${safe(nameFor(propFor(j)))} · ${safe(payrollJobDate(j))}</div></div><span class="muted">${Object.entries(assignmentDemo[j.id]?.people||{}).map(([n,p])=>safe(n)+': '+(p.pay==null?'Pay pending':payrollCurrency(p.pay))+(p.approved?' ✓':' (not approved)')).join(' · ')||'No pay assigned'}</span></div>`).join('')||'<p class="muted">No completed jobs in this period. Scheduled or available jobs are not payable until completed.</p>'}</div>`}
 </script></body></html>
