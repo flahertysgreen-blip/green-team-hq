@@ -4,6 +4,16 @@
 
 > **Backend isolation blocker (verified 2026-12-13):** Vercel has a READY preview for commit `670995f3d701d4f3005ff840532b339fb49c0622`, but both `index.html` and `employee.html` currently hardcode the same Supabase project reference. Preview deployment status does **not** establish database isolation. Do not create pilot users, jobs, assignments, invoices, or activity rows until a dedicated staging backend is configured and verified. Never copy production credentials or real customer records into staging.
 
+## Automated isolation preflight
+
+After creating a **separate** staging Supabase project and configuring both HTML entry points for that project on the staging deployment, run:
+
+```bash
+STAGING_SUPABASE_PROJECT_REF=<staging-project-ref> node scripts/check-staging-isolation.cjs
+```
+
+The command is read-only and fails if either HTML entry point still points to the known production project, if the two entries disagree, or if no staging reference is supplied. **A pass only confirms source-code project references**; it does not verify deployed runtime configuration, database RLS, credentials, or tenant separation. Confirm those independently before pilot writes.
+
 ## Before starting
 
 - [ ] Confirm the exact staging URL, **dedicated staging Supabase project**, and deployment commit SHA; verify the owner and employee clients both use that staging project.
