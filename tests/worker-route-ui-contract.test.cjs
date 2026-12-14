@@ -804,3 +804,11 @@ test('employee route job and address fetches handle thrown network errors',()=>{
  assert.match(code,/Could not load jobs: '\+\(err\?\.message\|\|'Network error'/);
  assert.match(code,/Could not load job addresses: '\+\(err\?\.message\|\|'Network error'/);
 });
+
+test('owner launch readiness distinguishes pending offers from accepted jobs',()=>{
+ assert.match(owner,/function launchCrewState\(jobId\)/);
+ assert.match(owner,/upcomingOffered=upcomingJobs\.filter/);
+ assert.match(owner,/Upcoming jobs awaiting worker acceptance/);
+ assert.match(owner,/Waiting for worker acceptance/);
+ assert.match(owner,/worker sign-in and offer acceptance must be verified before launch/);
+});
