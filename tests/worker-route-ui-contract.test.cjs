@@ -781,3 +781,14 @@ test('employee route activity history fails closed when network query throws',()
  assert.match(code,/catch\(err\)\{if\(request!==routeRequest/);
  assert.match(code,/return status\('Could not load job activity: '\+\(err\?\.message\|\|'Network error'\),true\)/);
 });
+
+
+test('employee assignment pagination handles thrown network errors without loading a partial route',()=>{
+ const start=employee.indexOf('async function readWorkerAssignments(columns){');
+ const end=employee.indexOf('let assignmentResult=await readWorkerAssignments(',start);
+ const code=employee.slice(start,end);
+ assert.match(code,/try\{page=await db\.from\('job_assignments'\)/);
+ assert.match(code,/catch\(err\)\{/);
+ assert.match(code,/return \{data:\[\],error:\{message:err\?\.message\|\|'Network error'\}\}/);
+ assert.match(employee,/if\(aError\)return status\('Could not load assignments: '\+aError\.message,true\)/);
+});
