@@ -1250,7 +1250,12 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
    invoices:[],recurring_pay_rules:[],job_activity:[],recurring_services:[]
   };
   function read(table){
-   const q={select(){return q},order(){return q},eq(){return q},
+   let inserted;
+   const q={insert(data){
+    if(table!=='contractors'||Object.keys(data).sort().join(',')!=='active,name')throw new Error('Unexpected profile data');
+    inserted={...data,id:'profile',user_id:null};
+    return q;
+   },single(){rows.contractors.push(inserted);return {data:inserted}},limit(){return {data:[]}},select(){return q},order(){return q},eq(){return q},
     maybeSingle(){return {data:table==='owner_accounts'?{user_id:'owner'}:null}},
     range(start,end){if(!rows[table])throw new Error('Unexpected data source '+table);return {data:rows[table].slice(start,end+1)}}};
    return q;
@@ -1288,6 +1293,12 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       if(!output.textContent.includes('20 Example St')||output.textContent.includes('10 Example St'))throw new Error('Estimate isolation failed');
       [...byId('content').querySelectorAll('button')].find(b=>b.textContent==='Clear preview').click();
       if(byId('reviewOutput').textContent)throw new Error('Preview not cleared');
+     }
+     if(name==='Assignments'){
+      [...byId('content').querySelectorAll('button')].find(b=>b.textContent==='Add crew member').click();
+      byId('crewProfileName').value="Pilot O'Brien";
+      byId('crewProfileSave').click();await turn();
+      if(!byId('content').textContent.includes("Pilot O'Brien")||rows.contractors.length!==2)throw new Error('Scheduling profile missing');
      }
      if(name==='Payroll'){
       const date=byId('content').querySelector('input[type="date"]');
@@ -1383,4 +1394,42 @@ test('local preview escapes markup and drops file reads that finish after owner 
  c.clearFileReview();c.ownerVerified=false;c.ownerEpoch++;
  resolve(await file.text());await delayed;c.ownerVerified=true;
  assert.equal(c.reviewResults(),'');
+});
+
+function rosterContext(){
+ const nodes={crewProfileName:{value:"  Pat  O'Brien  "},crewProfileSave:{disabled:false},crewProfileMessage:{isConnected:true}};
+ const writes=[];
+ const ctx=vm.createContext({$:id=>nodes[id],ownerVerified:true,assignmentReady:true,ownerEpoch:1,session:{user:{id:'owner'}},
+  tab:'assignments',dbContractors:[],show(){},closeModal(){},renderAssignments(){},safe:String,
+  client:{from(table){
+   assert.equal(table,'contractors');
+   const chain={select(){return chain},eq(){return chain},limit(){return {data:[]}},
+    insert(row){writes.push(row);return chain},single(){return {data:{...writes.at(-1),id:'new',user_id:null}}}};
+   return chain;
+  }}});
+ vm.runInContext(owner.slice(owner.indexOf('function prepareRosterLabels('),owner.indexOf('let assignmentDemo=')),ctx);
+ return {ctx,nodes,writes};
+}
+test('scheduling profile creates one roster row, without login, invitation or pay',async()=>{
+ const {ctx,writes,nodes}=rosterContext();
+ const e={preventDefault(){}};
+ await Promise.all([ctx.saveCrewProfile(e),ctx.saveCrewProfile(e)]);
+ assert.equal(writes.length,1);
+ assert.deepEqual({...writes[0]},{name:"Pat O'Brien",active:true});
+ assert.equal(ctx.dbContractors.length,1);
+ nodes.crewProfileName.value="pat o'brien";await ctx.saveCrewProfile(e);
+ assert.equal(writes.length,1);
+ assert.match(nodes.crewProfileMessage.textContent,/already uses/);
+ ctx.ownerVerified=false;nodes.crewProfileName.value='Other';await ctx.saveCrewProfile(e);
+ assert.equal(writes.length,1);
+});
+test('live crew picker disambiguates matching worker names and passes names through attributes',()=>{
+ const {ctx}=rosterContext();
+ const people=ctx.prepareRosterLabels([{id:'abc-1',name:'Alex'},{id:'abc-2',name:'Alex'}]);
+ assert.notEqual(people[0].name,people[1].name);
+ assert.deepEqual(people.map(p=>p.rosterName),['Alex','Alex']);
+ assert.doesNotMatch(owner,/const contractorRoster=/);
+ for(const method of ['assignmentApprove','assignmentPay','assignmentRemove']){
+  assert.ok(owner.includes(method+"('${safe(j.id)}',this.dataset.worker"));
+ }
 });
