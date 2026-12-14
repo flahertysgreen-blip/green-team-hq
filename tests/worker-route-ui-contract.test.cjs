@@ -970,3 +970,36 @@ test('billing flags multiple invoices per visit without grouping unrelated unlin
  assert.match(warning,/one .*35.*five .*paid.*20/);
  assert.doesNotMatch(warning,/three|four/);
 });
+
+test('employee route is cleared on sign-out and account switch, and rechecked on browser restore',()=>{
+ const elements={},$=id=>elements[id]??={textContent:'old route',classList:{add(){},toggle(){},remove(){}}};
+ let auth,restore,reloads=0;
+ const ctx=vm.createContext({$,db:{auth:{onAuthStateChange(fn){auth=fn}}},window:{addEventListener(k,fn){restore=fn}},
+  status(){},display(){},employee:{id:'worker'},routeRequest:4,identityRequest:2,loadedRouteDate:'2026-12-14',
+  recoveryMode:false,loadIdentity(){reloads++}});
+ const section=(a,b)=>employee.slice(employee.indexOf(a),employee.indexOf(b,employee.indexOf(a)));
+ vm.runInContext(section('let routeUserId=', 'async function loadIdentity')+
+  section('if(db)db.auth.onAuthStateChange',"$('signout').addEventListener")+
+  section("window.addEventListener('pageshow'","document.addEventListener('visibilitychange'")+
+  "routeUserId='original';",ctx);
+ restore({persisted:false});assert.equal(reloads,0);
+ restore({persisted:true});assert.equal(reloads,1);
+ auth('SIGNED_IN',{user:{id:'original'}});assert.equal(ctx.employee.id,'worker');
+ auth('SIGNED_IN',{user:{id:'replacement'}});
+ assert.equal(ctx.employee,null);assert.equal(ctx.routeRequest,5);assert.equal(ctx.identityRequest,3);
+ assert.equal($('printRoute').disabled,true);assert.equal($('stops').textContent,'');
+ ctx.employee={id:'replacement'};$('stops').textContent='another route';
+ auth('SIGNED_OUT',null);
+ assert.equal(ctx.employee,null);assert.equal($('stops').textContent,'');assert.equal(ctx.loadedRouteDate,null);
+});
+test('employee reset prevents double sends and reports an email rate limit',async()=>{
+ let click,release,notice,calls=0;
+ const button={addEventListener(k,fn){click=fn}},email={value:'qa@example.invalid',checkValidity:()=>true};
+ const ctx={$:id=>id==='email'?email:button,location:{origin:'https://example.invalid',pathname:'/employee.html'},
+  db:{auth:{async resetPasswordForEmail(){calls++;return {error:{status:429}}}}},
+  setTimeout(fn){release=fn},status(m){notice=m}};
+ vm.runInNewContext(employee.slice(employee.indexOf("$('forgot').addEventListener"),employee.indexOf("$('resetForm').addEventListener")),ctx);
+ await Promise.all([click(),click()]);
+ assert.equal(calls,1);assert.match(notice,/No reset email was sent/);
+ assert.equal(button.disabled,true);release();assert.equal(button.disabled,false);
+});
