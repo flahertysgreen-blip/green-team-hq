@@ -528,3 +528,14 @@ test('employee progress counts remaining assigned work without including offers 
  const completed=route.filter(j=>actionable.has(j.id)&&latest.get(j.id)==='completed').length;
  assert.equal(Math.max(0,assigned-completed),1);
 });
+
+test('employee route refresh time is shown only after successful load and cleared on change',()=>{
+ assert.match(employee,/id="routeUpdated"/);
+ const identity=employee.slice(employee.indexOf('async function loadIdentity(){'),employee.indexOf('async function loadRoute(){'));
+ assert.ok(identity.includes("$('routeUpdated').textContent=''"));
+ const route=employee.slice(employee.indexOf('async function loadRoute(){'),employee.indexOf("$('loginForm').addEventListener"));
+ assert.ok(route.includes("$('routeUpdated').textContent=''"));
+ assert.equal((route.match(/Last refreshed:/g)||[]).length,2,'empty and populated route success paths');
+ assert.ok(route.indexOf("Last refreshed:")>route.indexOf("if(!ids.length)"));
+ assert.ok(route.lastIndexOf("Last refreshed:")>route.indexOf("$('stops').innerHTML="));
+});
