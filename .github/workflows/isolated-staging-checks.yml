@@ -41,4 +41,4 @@ jobs:
             exit 1
           fi
       - name: Run frontend and SQL static contract tests
-        run: node --test tests/worker-route-ui-contract.test.cjs tests/staging-sql-contract.test.cjs
+        run: node --test tests/worker-route-ui-contract.test.cjs tests/staging-sql-contract.test.cjs tests/recurring-schedule.test.cjs
