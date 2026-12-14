@@ -916,3 +916,40 @@ test('Chrome renders the correct owner form for recovery and rate limits offline
  assert.match(inspect('#type=recovery&access_token=stale'),/^RESULT login This reset link is expired/);
  assert.match(inspect(''),/^RESULT login Too many reset requests.*disabled=true/);
 });
+
+test('invoice review loads beyond 1000 records and discards partial results on failure',async()=>{
+ const source=owner.slice(owner.indexOf('let invoiceRequest='),owner.indexOf('let billingDayFilter='));
+ let fail=false;
+ const client={from(table){
+  assert.equal(table,'invoices');
+  return {select(){return this},order(key){assert.equal(key,'id');return this},async range(start,end){
+   if(fail&&start===500)return {error:new Error('page failed')};
+   return {data:Array.from({length:Math.min(end+1,1001)-start},(_,i)=>({job_id:start+i}))};
+  }};
+ }};
+ const ctx=vm.createContext({client,billingInvoices:[],billingLoaded:false});
+ vm.runInContext(source,ctx);
+ await ctx.loadBilling();
+ assert.equal(ctx.billingLoaded,true);
+ assert.equal(ctx.billingInvoices.length,1001);
+ assert.equal(ctx.billingInvoices[1000].job_id,1000);
+ fail=true;
+ await ctx.loadBilling();
+ assert.equal(ctx.billingLoaded,false);
+ assert.equal(ctx.billingInvoices.length,0);
+ assert.match(owner,/Billing review paused/);
+});
+test('payroll hides totals on load failure and flags unassigned completed work',()=>{
+ const panel={};
+ const ctx=vm.createContext({$:()=>panel,assignmentReady:false,assignmentDemo:{},
+  payrollPayday:()=> '2026-12-11',payrollPeriodForPayday:()=>({start:'2026-12-04',end:'2026-12-10'}),
+  payrollJobDate:j=>j.scheduled_date,payrollDone:()=>true,payrollDateLabel:String,payrollCurrency:String,
+  safe:String,propFor:j=>j,nameFor:()=> 'Test yard',jobs:[{id:'a',scheduled_date:'2026-12-09',service_type:'Mow'}]});
+ vm.runInContext(owner.match(/function renderPayroll\(\)\{[\s\S]*?const payday=.*$/m)[0],ctx);
+ ctx.renderPayroll();
+ assert.match(panel.innerHTML,/Payroll unavailable/);
+ assert.doesNotMatch(panel.innerHTML,/Approved test earnings/);
+ ctx.assignmentReady=true;
+ ctx.renderPayroll();
+ assert.match(panel.innerHTML,/Review before payroll.*Test yard/);
+});
