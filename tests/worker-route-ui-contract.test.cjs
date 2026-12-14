@@ -638,7 +638,8 @@ test('owner progress counts exclude reassigned workers while preserving activity
  const code=owner.slice(start,end);
  assert.match(code,/const active=new Set\(dbAssignments\.filter/);
  assert.match(code,/\['assigned','accepted'\]/);
- assert.match(code,/if\(active\.has\(key\)&&a\.event_type in counts\)/);
+ assert.match(code,/for\(const key of active\)/);
+ assert.match(code,/const event=latest\.get\(key\)\?\.event_type/);
  assert.match(code,/entries:entries\.slice\(0,20\)/);
  assert.match(owner,/history below and CSV retain earlier workers' activity after reassignment/);
  assert.doesNotMatch(owner,/Only the latest 1,000 activity events are loaded/);
@@ -651,7 +652,8 @@ test('owner route activity counts are scoped to the selected route jobs',()=>{
  const summary=owner.slice(start,end);
  assert.match(summary,/const ids=new Set\(crewOrdered\(\)\.map\(j=>j\.id\)\)/);
  assert.match(summary,/dbAssignments\.filter\(a=>ids\.has\(a\.job_id\)&&\['assigned','accepted'\]/);
- assert.match(summary,/if\(active\.has\(key\)&&a\.event_type in counts\)/);
+ assert.match(summary,/for\(const key of active\)/);
+ assert.match(summary,/const event=latest\.get\(key\)\?\.event_type/);
 });
 
 
