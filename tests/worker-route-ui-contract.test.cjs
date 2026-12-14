@@ -482,3 +482,16 @@ test('employee activity insert requires the stop to remain visible on the route'
  assert.ok(guard>=0&&insert>guard);
  assert.ok(code.slice(guard,insert).includes("await loadRoute()"));
 });
+
+test('canceled jobs cannot be acted on and are clearly labeled',()=>{
+ const removal=employee.indexOf("for(const j of jobs)if(['cancelled','canceled'].includes");
+ const rendering=employee.indexOf("$('stops').innerHTML=orderedJobs.map");
+ assert.ok(removal>=0&&rendering>removal);
+ assert.ok(employee.slice(removal,rendering).includes('actionable.delete(j.id)'));
+ assert.match(employee,/Canceled · Work activity is disabled for this stop/);
+ const activity=employee.slice(employee.indexOf("$('stops').addEventListener('click',async e=>"));
+ const check=activity.indexOf("['cancelled','canceled'].includes(String(scheduledJob[0].status");
+ const insert=activity.indexOf("db.from('job_activity').insert(");
+ assert.ok(check>=0&&insert>check);
+ assert.ok(activity.includes("select('id,status').eq('id',jobId).eq('scheduled_date',selectedDate)"));
+});
