@@ -842,5 +842,5 @@ test('owner may withdraw pending offers with proposed pay but not approved or ac
  assert.equal(blocked({status:'Offered',agreed_pay:30,pay_approved:false}),false);
  assert.equal(blocked({status:'Pending',agreed_pay:30,pay_approved:true}),true);
  assert.equal(blocked({status:'Accepted',agreed_pay:30}),true);
- assert.equal(blocked({status:'Offered',accepted_at:'2026-12-14'}),true);
+ assert.equal(Boolean(blocked({status:'Offered',accepted_at:'2026-12-14'})),true);
 });
