@@ -81,7 +81,14 @@ async function loadRoute(){
   props.push(...(result.data||[]));
  }
  // Assignment-specific order takes precedence after migration; legacy shared order remains supported.
- const assignmentByJob=new Map(visibleAssignments.map(a=>[a.job_id,a]));
+ const assignmentByJob=new Map();
+ // If historical duplicate assignment rows exist, prefer an actionable
+ // assignment over an offer so the worker sees the correct saved stop order.
+ for(const a of visibleAssignments){
+  const previous=assignmentByJob.get(a.job_id);
+  const priority=x=>['assigned','accepted'].includes(String(x?.status||'').toLowerCase())?1:0;
+  if(!previous||priority(a)>priority(previous))assignmentByJob.set(a.job_id,a);
+ }
  const rank=j=>{
   const own=assignmentByJob.get(j.id)?.route_stop_order;
   if(own!=null&&Number.isFinite(Number(own)))return [0,Number(own)];
