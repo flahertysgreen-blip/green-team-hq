@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Green Team HQ | Route Scheduling Test</title><style>
 :root{font-family:system-ui,Segoe UI,sans-serif;color:#1d3828;background:#f3f6f2}*{box-sizing:border-box}body{margin:0}header{background:#163e2c;color:white;padding:18px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}header h1{font-size:23px;margin:0}header small{color:#cce1ce}main{max-width:1200px;margin:auto;padding:22px}button,input,select,textarea{font:inherit}button{cursor:pointer;border:1px solid #c8d8c9;background:white;color:#1a4930;border-radius:8px;padding:9px 12px}button.primary{background:#206844;color:white;border-color:#206844}button:disabled{opacity:.5}input,select,textarea{padding:10px;border:1px solid #c9d6cc;border-radius:8px;width:100%;background:white}.card{background:white;border:1px solid #dfe8df;border-radius:13px;padding:18px;margin:14px 0}.row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}.tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0}.tools input{max-width:260px}.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.day{border:1px solid #e0e7e0;background:white;border-radius:8px;min-height:95px;padding:6px;text-align:left;overflow:hidden}.day.current{border:2px solid #206844}.day small{display:block;color:#516858}.event{display:block;font-size:11px;background:#e7f3e9;margin:3px 0;padding:3px;border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.weekday{text-align:center;font-size:12px;color:#607765;font-weight:700}.list{display:grid;gap:8px}.job{border:1px solid #e0e7e0;border-radius:9px;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:10px}.muted{color:#66756a;font-size:13px}.error{background:#fff0ee;color:#8c2727;padding:12px;border-radius:8px}.ok{background:#e7f3e9;color:#1b5b38;padding:10px;border-radius:8px}.form{display:grid;grid-template-columns:1fr 1fr;gap:12px}.form label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600}.wide{grid-column:1/-1}.overlay{position:fixed;inset:0;background:#0007;display:flex;justify-content:flex-end;z-index:20}.drawer{background:white;width:min(550px,100%);height:100%;overflow:auto;padding:22px}.banner{background:#fff5d9;padding:11px 24px;font-size:13px}.hidden{display:none!important}h2{margin:8px 0}nav{display:flex;gap:8px;margin:15px 0;flex-wrap:wrap}nav button.active{background:#206844;color:white}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #e7ece7} @media(max-width:700px){main{padding:10px}.day{min-height:64px;padding:3px}.event{display:none}.form{grid-template-columns:1fr}.wide{grid-column:auto}.job{align-items:flex-start}.grid{gap:2px}}
-</style></head><body><header><div><h1>☘ Green Team HQ</h1><small>Supabase-connected owner calendar · ROUTE + ASSIGNMENTS + PAYROLL PREVIEW</small></div><div class="row"><span id="who"></span><button id="logout" class="hidden" onclick="logout()">Sign out</button></div></header><div class="banner"><b>Staging version:</b> Owner calendar and customer scheduling only. Do not publish to your live main branch until access controls and all workflows are tested. Subcontractor calendar preview is OWNER-ONLY and read-only against Supabase. Moving jobs in this preview does not save changes. No subcontractor login or payroll database writes in this build. Job assignments and agreed pay are saved to Supabase. Pricing and recurring budgets require companion SQL setup. No customer emails or actual payments are sent.</div><main><div id="message"></div><section id="login" class="card" style="max-width:440px;margin:35px auto"><h2>Owner sign in</h2><p class="muted">Use the same Green Team HQ Supabase account you already tested.</p><form onsubmit="login(event)" class="form"><label class="wide">Email<input id="email" type="email" required autocomplete="username"></label><label class="wide">Password<input id="password" type="password" required autocomplete="current-password"></label><button class="primary wide" type="submit">Sign in</button></form><button type="button" class="secondary" id="sendReset" onclick="requestPasswordReset()">Forgot password? Email me a reset link</button></section><section id="passwordReset" class="card hidden" style="max-width:440px;margin:35px auto"><h2>Set a new password</h2><p class="muted">Choose a new password for your Green Team HQ account.</p><form onsubmit="saveRecoveredPassword(event)" class="form"><label class="wide">New password<input id="newPassword" type="password" minlength="12" required autocomplete="new-password"></label><label class="wide">Confirm new password<input id="confirmPassword" type="password" minlength="12" required autocomplete="new-password"></label><button class="primary wide" type="submit">Save new password</button></form></section><section id="workspace" class="hidden"><nav><button id="tabCalendar" class="active" onclick="tab='calendar';render()">Calendar</button><button id="tabLaunch" onclick="tab='launch';render()">☘ Launch readiness</button><button id="tabCustomers" onclick="tab='customers';render()">Customers & properties</button><button id="tabRecurring" onclick="tab='recurring';render()">Recurring schedules</button><button id="tabCrew" onclick="tab='crew';render()">☘ Crew calendar preview</button><button id="tabAssignments" onclick="tab='assignments';render()">☘ Assign jobs & pay</button><button id="tabPayRules" onclick="tab='payrules';render()">🔒 Recurring pay</button><button id="tabPayroll" onclick="tab='payroll';render()">💵 Payroll preview</button><button id="tabBilling" onclick="tab='billing';render()">🧾 Billing review</button></nav><div id="content"></div></section></main><div id="modal"></div><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script>
+.review-panel{border-top:4px solid #206844;overflow-wrap:anywhere}.review-panel h3{margin:0}.review-table{overflow:auto;max-height:480px;margin-top:10px}.review-table table{min-width:680px}.review-table th{position:sticky;top:0;background:#f2f6f2;z-index:1}.review-table td{vertical-align:top}.review-panel summary{cursor:pointer;color:#206844}</style></head><body><header><div><h1>☘ Green Team HQ</h1><small>Supabase-connected owner calendar · ROUTE + ASSIGNMENTS + PAYROLL PREVIEW</small></div><div class="row"><span id="who"></span><button id="logout" class="hidden" onclick="logout()">Sign out</button></div></header><div class="banner"><b>Staging version:</b> Owner calendar and customer scheduling only. Do not publish to your live main branch until access controls and all workflows are tested. Subcontractor calendar preview is OWNER-ONLY and read-only against Supabase. Moving jobs in this preview does not save changes. No subcontractor login or payroll database writes in this build. Job assignments and agreed pay are saved to Supabase. Pricing and recurring budgets require companion SQL setup. No customer emails or actual payments are sent.</div><main><div id="message"></div><section id="login" class="card" style="max-width:440px;margin:35px auto"><h2>Owner sign in</h2><p class="muted">Use the same Green Team HQ Supabase account you already tested.</p><form onsubmit="login(event)" class="form"><label class="wide">Email<input id="email" type="email" required autocomplete="username"></label><label class="wide">Password<input id="password" type="password" required autocomplete="current-password"></label><button class="primary wide" type="submit">Sign in</button></form><button type="button" class="secondary" id="sendReset" onclick="requestPasswordReset()">Forgot password? Email me a reset link</button></section><section id="passwordReset" class="card hidden" style="max-width:440px;margin:35px auto"><h2>Set a new password</h2><p class="muted">Choose a new password for your Green Team HQ account.</p><form onsubmit="saveRecoveredPassword(event)" class="form"><label class="wide">New password<input id="newPassword" type="password" minlength="12" required autocomplete="new-password"></label><label class="wide">Confirm new password<input id="confirmPassword" type="password" minlength="12" required autocomplete="new-password"></label><button class="primary wide" type="submit">Save new password</button></form></section><section id="workspace" class="hidden"><nav><button id="tabCalendar" class="active" onclick="tab='calendar';render()">Calendar</button><button id="tabLaunch" onclick="tab='launch';render()">☘ Launch readiness</button><button id="tabCustomers" onclick="tab='customers';render()">Customers & properties</button><button id="tabRecurring" onclick="tab='recurring';render()">Recurring schedules</button><button id="tabCrew" onclick="tab='crew';render()">☘ Crew calendar preview</button><button id="tabAssignments" onclick="tab='assignments';render()">☘ Assign jobs & pay</button><button id="tabPayRules" onclick="tab='payrules';render()">🔒 Recurring pay</button><button id="tabPayroll" onclick="tab='payroll';render()">💵 Payroll preview</button><button id="tabBilling" onclick="tab='billing';render()">🧾 Billing review</button></nav><div id="content"></div></section></main><div id="modal"></div><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script>
 'use strict';
 const URL_SUPA='https://novcnpbzdoqjjixrctuh.supabase.co';
 const PUBLIC_KEY='sb_publishable_0owhRNTaHOCLUNNl5YU6Iw_PPuLX3LZ';
@@ -43,6 +43,7 @@ async function saveRecoveredPassword(e){e.preventDefault();const password=$('new
 
 async function login(e){e.preventDefault();if(!client)return show('Supabase library could not load. Check internet access.',true);show('Signing in…');const {data,error}=await client.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});$('password').value='';if(error)return dbError(error);session=data.session;await enter()}
 function clearOwnerView(){
+ clearFileReview();
  ownerEpoch++;ownerVerified=false;recoveringPassword=false;session=null;
  closeModal();$('content').textContent='';
  $('password').value='';$('newPassword').value='';$('confirmPassword').value='';
@@ -115,6 +116,189 @@ function nameFor(p){return customers.find(c=>c.id===p?.customer_id)?.name||'Unkn
 function propFor(j){return properties.find(p=>p.id===j.property_id)}
 function customerOptions(){return customers.map(c=>`<option value="${safe(c.id)}">${safe(c.name)}</option>`).join('')}
 function propertyOptions(customerId){return properties.filter(p=>!customerId||p.customer_id===customerId).map(p=>`<option value="${safe(p.id)}">${safe(nameFor(p))} · ${safe(p.address||p.property_name||'No address')}</option>`).join('')}
+// Private owner-only Lawn Buddy file review. No remote reads, writes or browser storage.
+const reviewFields=['customer','lawn_buddy_customer_id','property_address','service','lawn_buddy_date','scheduled_date','amount_as_listed','entry_type','review_note'];
+function parseReviewCsv(input){
+ const text=String(input).replace(/^\uFEFF/,'');
+ if(!text.trim())throw new Error('Choose a CSV with a header and at least one visit.');
+ if(text.length>3000000||/[\u0000\uFFFD]/.test(text))throw new Error('Use a UTF-8 CSV under 3 MB.');
+ const rows=[];let row=[],field='',quoted=false,closed=false;
+ function finish(){
+  row.push(field.trim());field='';closed=false;
+  if(row.some(Boolean))rows.push(row);
+  row=[];
+  if(rows.length>5001)throw new Error('Review at most 5,000 rows at a time.');
+ }
+ for(let i=0;i<text.length;i++){
+  const ch=text[i];
+  if(quoted){
+   if(ch!=='"')field+=ch;
+   else if(text[i+1]==='"'){field+='"';i++}
+   else {quoted=false;closed=true}
+   continue;
+  }
+  if(ch===','){
+   row.push(field.trim());field='';closed=false;
+   if(row.length>60)throw new Error('Unexpected column count. Check the CSV format.');
+  }else if(ch==='\r'||ch==='\n'){
+   finish();if(ch==='\r'&&text[i+1]==='\n')i++;
+  }else if(ch==='"'&&!field&&!closed)quoted=true;
+  else if(closed||ch==='"')throw new Error('Check quotation marks near record '+(rows.length+1)+'.');
+  else field+=ch;
+ }
+ if(quoted)throw new Error('A quoted CSV field is missing its closing quote.');
+ finish();
+ const header=(rows.shift()||[]).map(x=>x.toLowerCase());
+ const missing=reviewFields.filter(k=>!header.includes(k));
+ if(missing.length)throw new Error('Missing columns: '+missing.join(', ')+'. Use the Lawn Buddy import review format.');
+ if(new Set(header).size!==header.length)throw new Error('Duplicate column headings. Keep one copy of each column.');
+ if(!rows.length)throw new Error('No records below the CSV header.');
+ return rows.map((fields,i)=>{
+  if(fields.length!==header.length)throw new Error('Record '+(i+2)+' has the wrong column count. Check its commas and quotes.');
+  const record={number:i+2};
+  for(const k of reviewFields)record[k]=fields[header.indexOf(k)];
+  return record;
+ });
+}
+function reviewKey(v){return String(v||'').normalize('NFKC').trim().toLowerCase().replace(/[.,]/g,'').replace(/\s+/g,' ')}
+function reviewDateValid(day){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return false;
+ const dt=new Date(day+'T12:00:00Z');
+ return Number.isFinite(dt.getTime())&&dt.toISOString().slice(0,10)===day;
+}
+function reviewPlan(records,loaded,asOf){
+ const names=new Map(),ids=new Map(),addresses=new Map(),sameStop=new Map(),sameVisit=new Map();
+ function add(map,key,value){if(!map.has(key))map.set(key,new Set());map.get(key).add(value)}
+ const key=parts=>JSON.stringify(parts);
+ const known=new Map(loaded.customers.map(c=>[c.id,reviewKey(c.name)]));
+ const existing=new Map(),links=new Map(),saved=new Set();
+ for(const p of loaded.properties){
+  const addr=reviewKey(p.address);if(!addr)continue;
+  links.set(p.id,addr);add(existing,addr,known.get(p.customer_id));
+ }
+ for(const j of loaded.jobs)if(links.has(j.property_id))saved.add(key([links.get(j.property_id),j.scheduled_date]));
+ for(const r of records){
+  const id=reviewKey(r.lawn_buddy_customer_id),name=reviewKey(r.customer),addr=reviewKey(r.property_address);
+  if(id&&name){add(names,id,name);add(ids,name,id)}
+  if(id&&addr)add(addresses,addr,id);
+  if(reviewKey(r.entry_type)!=='job'||!addr||!reviewDateValid(r.scheduled_date))continue;
+  add(sameStop,key([addr,r.scheduled_date]),r.number);
+  add(sameVisit,key([addr,r.scheduled_date,reviewKey(r.service)]),r.number);
+ }
+ return records.map(r=>{
+  const id=reviewKey(r.lawn_buddy_customer_id),name=reviewKey(r.customer),addr=reviewKey(r.property_address);
+  const date=r.scheduled_date,kind=reviewKey(r.entry_type),note=r.review_note;
+  const reasons=[];
+  const estimate=kind==='estimate'||/\bestimate\b/i.test(note);
+  if(estimate)reasons.push('Estimate only');
+  else if(kind!=='job')reasons.push('Unknown entry type');
+  if(!id||!name)reasons.push('Missing customer or source ID');
+  if(names.get(id)?.size>1||ids.get(name)?.size>1)reasons.push('Customer identity conflict');
+  if(!addr||!/^\d/.test(addr))reasons.push('Verify street number');
+  if(addresses.get(addr)?.size>1)reasons.push('Address shared across customers');
+  if(!reviewKey(r.service))reasons.push('Service missing');
+  const relative=/\b(today|tomorrow|yesterday)\b/i.test(r.lawn_buddy_date);
+  if(relative)reasons.push('Confirm relative date');
+  else if(!reviewDateValid(date))reasons.push('Missing or invalid date');
+  if(reviewDateValid(date)){
+   const raw=r.lawn_buddy_date.match(/(?:^|\s)(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+   if(raw&&[raw[3],raw[1].padStart(2,'0'),raw[2].padStart(2,'0')].join('-')!==date)reasons.push('Dates disagree');
+   if(date<asOf)reasons.push('Past visit');
+   if(/-(12-25|01-01)$/.test(date)||/holiday/i.test(note))reasons.push('Confirm holiday service');
+  }
+  const stop=key([addr,date]);
+  if(!estimate){
+   if(sameVisit.get(key([addr,date,reviewKey(r.service)]))?.size>1||/duplicate/i.test(note))reasons.push('Possible duplicate visit');
+   else if(sameStop.get(stop)?.size>1)reasons.push('Multiple services at one stop');
+   if(saved.has(stop))reasons.push('Visit already in HQ on this date');
+   if(existing.has(addr)&&(!existing.get(addr).has(name)||existing.get(addr).size>1))reasons.push('Check HQ customer for this address');
+   const extra=note.split(';').map(v=>v.trim()).filter(v=>v&&!/^(listed amount zero|not verified price|holiday:|potential duplicate entry|verify relative today date)/i.test(v));
+   if(extra.length)reasons.push('Read source note');
+  }
+  const rawAmount=r.amount_as_listed.replace(/^\$/,'').trim();
+  const hasAmount=/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(rawAmount)&&Number(rawAmount.replace(/,/g,''))>0;
+  return {...r,reasons,hasAmount,bucket:estimate?'estimate':reasons.length?'hold':'candidate'};
+ });
+}
+let fileReview=null,reviewRequest=0,reviewFilter='hold',reviewPage=0,reviewMessage='';
+function clearFileReview(){
+ reviewRequest++;fileReview=null;reviewFilter='hold';reviewPage=0;reviewMessage='';
+}
+function reviewPanel(){
+ return '<section class="card review-panel" aria-labelledby="reviewTitle">'+
+ '<div class="row"><h3 id="reviewTitle">Review a Lawn Buddy CSV</h3><span class="muted">Owner only · Local preview</span></div>'+
+ '<p>Choose an import review CSV to compare with the records loaded in HQ. No rows are uploaded, scheduled or billed. Prices and addresses still need verification.</p>'+
+ '<details><summary>Required column names</summary><p class="muted">'+reviewFields.join(', ')+'</p></details>'+
+ '<div class="tools"><input id="reviewInput" type="file" accept=".csv,text/csv" aria-label="Lawn Buddy import review CSV" onchange="readReviewFile(this)">'+
+ '<button type="button" onclick="clearFileReview();renderLaunchReadiness()">Clear preview</button></div>'+
+ '<div id="reviewOutput" aria-live="polite">'+reviewResults()+'</div></section>';
+}
+async function readReviewFile(input){
+ if(!ownerVerified||!input.files?.length)return;
+ const file=input.files[0],epoch=ownerEpoch;
+ clearFileReview();const current=reviewRequest;
+ reviewMessage='Reading your file…';
+ if($('reviewOutput'))$('reviewOutput').textContent=reviewMessage;
+ try{
+  if(file.size>3000000)throw new Error('Choose a file under 3 MB.');
+  const content=await file.text();
+  if(!ownerVerified||ownerEpoch!==epoch||current!==reviewRequest)return;
+  const rows=parseReviewCsv(content);
+  fileReview={name:file.name,rows};reviewMessage='';
+  const plan=reviewPlan(rows,{customers,properties,jobs},today());
+  if(!plan.some(r=>r.bucket==='hold'))reviewFilter=plan.some(r=>r.bucket==='candidate')?'candidate':'estimate';
+ }catch(error){
+  if(current!==reviewRequest||ownerEpoch!==epoch)return;
+  reviewMessage=error.message||'Unable to read this CSV.';
+ }finally{
+  if(current===reviewRequest&&ownerEpoch===epoch&&ownerVerified){
+   input.value='';
+   if($('reviewOutput'))$('reviewOutput').innerHTML=reviewResults();
+  }
+ }
+}
+function selectReviewGroup(group,page=0){
+ if(!ownerVerified||!fileReview||!['hold','estimate','candidate','amount','all'].includes(group))return;
+ reviewFilter=group;reviewPage=Math.max(0,Math.trunc(page));
+ $('reviewOutput').innerHTML=reviewResults();
+}
+function reviewSubset(rows,filter){
+ return rows.filter(r=>filter==='all'||(filter==='amount'?!r.hasAmount&&r.bucket!=='estimate':r.bucket===filter));
+}
+function reviewResults(){
+ if(!ownerVerified)return '';
+ if(!fileReview)return reviewMessage?'<p class="error">'+safe(reviewMessage)+'</p>':'';
+ const all=reviewPlan(fileReview.rows,{customers,properties,jobs},today());
+ const view=reviewSubset(all,reviewFilter);
+ const labels={hold:'Check schedule',candidate:'Schedule candidates',estimate:'Estimates',amount:'Jobs with zero or missing price',all:'All records'};
+ const size=20;
+ reviewPage=Math.min(reviewPage,Math.max(0,Math.ceil(view.length/size)-1));
+ const offset=reviewPage*size;
+ const unique=k=>new Set(all.map(r=>reviewKey(r[k])).filter(Boolean)).size;
+ const controls=Object.entries(labels).map(([group,label])=>'<button type="button" aria-pressed="'+(reviewFilter===group)+'" class="'+(reviewFilter===group?'primary':'')+'" onclick="selectReviewGroup(\''+group+'\')">'+safe(label)+' ('+reviewSubset(all,group).length+')</button>').join('');
+ const table=view.slice(offset,offset+size).map(r=>{
+  const label=r.bucket==='candidate'?'Schedule candidate':r.reasons.join(' · ');
+  return '<tr><td>'+r.number+'</td><td><b>'+safe(r.customer||'Missing customer')+'</b><br>'+safe(r.property_address||'Missing address')+'</td><td>'+safe(r.service||'Missing service')+'<br>'+safe(r.scheduled_date||r.lawn_buddy_date||'Date missing')+'</td><td>'+safe(r.hasAmount?r.amount_as_listed:'Check price')+'</td><td>'+safe(label)+(r.review_note?'<div class="muted">'+safe(r.review_note)+'</div>':'')+'</td></tr>';
+ }).join('');
+ const pages=view.length>size?'<div class="tools"><button '+(offset===0?'disabled':'')+' onclick="selectReviewGroup(reviewFilter,reviewPage-1)">Previous</button><span>'+ (offset+1)+'–'+Math.min(offset+size,view.length)+' of '+view.length+'</span><button '+(offset+size>=view.length?'disabled':'')+' onclick="selectReviewGroup(reviewFilter,reviewPage+1)">Next</button></div>':'';
+ return '<div class="ok"><b>'+safe(fileReview.name)+'</b> · '+all.length+' records · '+unique('lawn_buddy_customer_id')+' customer IDs · '+unique('property_address')+' address labels</div>'+
+ '<div class="tools">'+controls+'</div><p class="muted">The amount check overlaps the job groups. A zero or missing amount never sets a price. Estimates stay separate. Only the displayed file and loaded HQ records are compared.</p>'+
+ '<div class="row"><b>'+labels[reviewFilter]+' · '+view.length+'</b><button '+(!view.length?'disabled':'')+' onclick="downloadReviewGroup()">Download this group as CSV</button></div>'+
+ (table?'<div class="review-table"><table><thead><tr><th>Record</th><th>Customer / address</th><th>Service / date</th><th>Listed</th><th>Review</th></tr></thead><tbody>'+table+'</tbody></table></div>':'<p>No matching records.</p>')+pages;
+}
+function reviewCsv(rows){
+ const lines=[['source_record','review_group','issues','amount_check',...reviewFields]];
+ for(const r of rows)lines.push([r.number,r.bucket,r.reasons.join(' | '),r.hasAmount?'Listed only':'Verify price',...reviewFields.map(k=>r[k])]);
+ return '\uFEFF'+lines.map(line=>line.map(billingCsvCell).join(',')).join('\r\n');
+}
+function downloadReviewGroup(){
+ if(!ownerVerified||!fileReview)return;
+ const rows=reviewSubset(reviewPlan(fileReview.rows,{customers,properties,jobs},today()),reviewFilter);
+ if(!rows.length)return;
+ const href=URL.createObjectURL(new Blob([reviewCsv(rows)],{type:'text/csv;charset=utf-8'}));
+ const link=document.createElement('a');link.download='HQ-review-'+reviewFilter+'-'+today()+'.csv';link.href=href;
+ document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
+}
 function launchCrewState(jobId){
  if(!assignmentReady)return 'unavailable';
  const rows=dbAssignments.filter(a=>a.job_id===jobId&&['accepted','assigned','offered','pending'].includes(String(a.status||'').trim().toLowerCase()));
@@ -151,7 +335,7 @@ function renderLaunchReadiness(){
  $('tabLaunch').classList.add('active');
  ['Calendar','Customers','Recurring','Crew','Assignments','PayRules','Payroll','Billing'].forEach(k=>$('tab'+k).classList.remove('active'));
  const m=launchReadinessMetrics();
- $('content').innerHTML=`<h2>☘ Owner operations pilot · readiness</h2><div class="card"><b>Read-only checklist</b><p class="muted">These counts reflect currently loaded Supabase records. They are not proof of employee access or complete Lawn Buddy migration. No records are changed here.</p><table><tr><th>Record check</th><th>Current</th></tr><tr><td>Customers loaded</td><td>${m.customers}</td></tr><tr><td>Properties loaded</td><td>${m.properties}</td></tr><tr><td>Jobs loaded (all pages)</td><td>${m.jobs}</td></tr><tr><td>Open jobs over 14 days including today</td><td>${m.upcoming}</td></tr><tr><td>Properties without valid customer</td><td>${m.missingProperties}</td></tr><tr><td>Jobs without valid property</td><td>${m.missingJobProperties}</td></tr><tr><td>Jobs without a date</td><td>${m.unscheduledJobs}</td></tr><tr><td>Properties missing street address</td><td>${m.missingAddresses}</td></tr><tr><td>Upcoming jobs without crew assignment</td><td>${assignmentReady?m.upcomingUnassigned:'Unavailable'}</td></tr><tr><td>Upcoming jobs awaiting worker acceptance</td><td>${assignmentReady?m.upcomingOffered:'Unavailable'}</td></tr><tr><td>Jobs with missing or inactive employee logins</td><td>${assignmentReady?m.upcomingUnlinked:'Unavailable'}</td></tr><tr><td>Upcoming jobs without street address</td><td>${m.upcomingMissingAddress}</td></tr></table></div><div class="card"><b>Upcoming jobs needing attention</b><p class="muted">Check each worker’s login and acceptance, and verify the street address. The first 20 issues are shown.</p><div class="list">${launchReadinessIssues().slice(0,20).map(j=>`<div class="job"><div><b>${safe(j.scheduled_date)} · ${safe(nameFor(propFor(j)))}</b><div>${safe(j.service_type)}</div><small>${launchCrewMessage(j.id)}${!String(propFor(j)?.address||'').trim()?'Street address missing.':''}</small></div><button onclick="chosen='${safe(j.scheduled_date)}';month=chosen.slice(0,7);tab='calendar';render()">View day</button></div>`).join('')||'<p class="muted">No missing crew or address issues found in the loaded upcoming jobs.</p>'}</div></div>${assignmentReady?crewAccessReadiness():'<div class="card error">Crew access could not be verified. Refresh before scheduling.</div>'}<div class="card"><b>Before using HQ for daily scheduling</b><p>Compare upcoming jobs and property addresses with Lawn Buddy, test adding and rescheduling a non-customer test job, and verify crew assignments. The employee portal is available for staging tests, but worker sign-in and offer acceptance must be verified before launch. Never share owner credentials with crew.</p><p><b>Billing stays in Lawn Buddy.</b> No automatic texts, card charges, or invoices are activated by this page.</p><button onclick="tab='assignments';render()">Review crew assignments</button> <button onclick="tab='customers';render()">Review addresses</button> <button onclick="reload()">Refresh Supabase counts</button> <button onclick="tab='calendar';render()">Open calendar</button></div>`;
+ $('content').innerHTML=`<h2>☘ Owner operations pilot · readiness</h2>${reviewPanel()}<div class="card"><b>Read-only checklist</b><p class="muted">These counts reflect currently loaded Supabase records. They are not proof of employee access or complete Lawn Buddy migration. No records are changed here.</p><table><tr><th>Record check</th><th>Current</th></tr><tr><td>Customers loaded</td><td>${m.customers}</td></tr><tr><td>Properties loaded</td><td>${m.properties}</td></tr><tr><td>Jobs loaded (all pages)</td><td>${m.jobs}</td></tr><tr><td>Open jobs over 14 days including today</td><td>${m.upcoming}</td></tr><tr><td>Properties without valid customer</td><td>${m.missingProperties}</td></tr><tr><td>Jobs without valid property</td><td>${m.missingJobProperties}</td></tr><tr><td>Jobs without a date</td><td>${m.unscheduledJobs}</td></tr><tr><td>Properties missing street address</td><td>${m.missingAddresses}</td></tr><tr><td>Upcoming jobs without crew assignment</td><td>${assignmentReady?m.upcomingUnassigned:'Unavailable'}</td></tr><tr><td>Upcoming jobs awaiting worker acceptance</td><td>${assignmentReady?m.upcomingOffered:'Unavailable'}</td></tr><tr><td>Jobs with missing or inactive employee logins</td><td>${assignmentReady?m.upcomingUnlinked:'Unavailable'}</td></tr><tr><td>Upcoming jobs without street address</td><td>${m.upcomingMissingAddress}</td></tr></table></div><div class="card"><b>Upcoming jobs needing attention</b><p class="muted">Check each worker’s login and acceptance, and verify the street address. The first 20 issues are shown.</p><div class="list">${launchReadinessIssues().slice(0,20).map(j=>`<div class="job"><div><b>${safe(j.scheduled_date)} · ${safe(nameFor(propFor(j)))}</b><div>${safe(j.service_type)}</div><small>${launchCrewMessage(j.id)}${!String(propFor(j)?.address||'').trim()?'Street address missing.':''}</small></div><button onclick="chosen='${safe(j.scheduled_date)}';month=chosen.slice(0,7);tab='calendar';render()">View day</button></div>`).join('')||'<p class="muted">No missing crew or address issues found in the loaded upcoming jobs.</p>'}</div></div>${assignmentReady?crewAccessReadiness():'<div class="card error">Crew access could not be verified. Refresh before scheduling.</div>'}<div class="card"><b>Before using HQ for daily scheduling</b><p>Compare upcoming jobs and property addresses with Lawn Buddy, test adding and rescheduling a non-customer test job, and verify crew assignments. The employee portal is available for staging tests, but worker sign-in and offer acceptance must be verified before launch. Never share owner credentials with crew.</p><p><b>Billing stays in Lawn Buddy.</b> No automatic texts, card charges, or invoices are activated by this page.</p><button onclick="tab='assignments';render()">Review crew assignments</button> <button onclick="tab='customers';render()">Review addresses</button> <button onclick="reload()">Refresh Supabase counts</button> <button onclick="tab='calendar';render()">Open calendar</button></div>`;
 }
 function render(){if(!ownerVerified)return;if(tab==='launch'){renderLaunchReadiness();return;}$('tabLaunch').classList.remove('active');['Calendar','Customers','Recurring','Crew','Assignments','PayRules','Payroll','Billing'].forEach(k=>$('tab'+k).classList.toggle('active',tab===k.toLowerCase()));if(tab==='calendar')renderCalendar();if(tab==='customers')renderCustomers();if(tab==='recurring')renderRecurring();if(tab==='crew')renderCrew();if(tab==='payroll')renderPayroll();if(tab==='payrules')renderPayRules();if(tab==='assignments')renderAssignments();if(tab==='billing')renderBilling()}
 function moveMonth(n){const [y,m]=month.split('-').map(Number);const d=new Date(y,m-1+n,1);month=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');chosen=month+'-01';render()}
