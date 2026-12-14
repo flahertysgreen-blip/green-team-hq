@@ -435,7 +435,18 @@ const contractorRoster=['Chris Fonzi','Derek McNamara','Ayden Fonzi','Jason Soto
 let assignmentDemo={},payPeriodEnd='',assignmentDate=today(),assignmentFilter='';
 let dbContractors=[],dbAssignments=[],assignmentReady=false;
 let crewActivity=[],crewActivityReady=false;
-async function loadCrewActivity(){crewActivityReady=false;const {data,error}=await client.from('job_activity').select('id,job_id,contractor_id,event_type,created_at').order('created_at',{ascending:false}).limit(1000);if(error){crewActivity=[];show('Crew activity could not be loaded: '+error.message,true);return}crewActivity=data||[];crewActivityReady=true}
+async function loadCrewActivity(){
+ crewActivityReady=false;
+ const rows=[];
+ // Page through the full history so older jobs do not disappear after 1,000 activity events.
+ for(let offset=0;;offset+=500){
+  const {data,error}=await client.from('job_activity').select('id,job_id,contractor_id,event_type,created_at').order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499);
+  if(error){crewActivity=[];show('Crew activity could not be loaded: '+error.message,true);return}
+  rows.push(...(data||[]));
+  if((data||[]).length<500)break;
+ }
+ crewActivity=rows;crewActivityReady=true;
+}
 async function crewRefreshActivity(){await loadCrewActivity();renderCrew();if(crewActivityReady)show('Crew activity refreshed.')}
 function crewActivityForJob(id){return crewActivity.filter(a=>a.job_id===id).filter(a=>!crewFilterName||dbContractors.find(c=>c.id===a.contractor_id)?.name===crewFilterName)}
 function crewJobProgress(id){if(!crewActivityReady)return '<span class="muted">Progress unavailable</span>';const latest=new Map();for(const a of crewActivityForJob(id))if(!latest.has(a.contractor_id))latest.set(a.contractor_id,a);const assigned=dbAssignments.filter(a=>a.job_id===id&&['assigned','accepted'].includes(String(a.status).toLowerCase())&&(!crewFilterName||dbContractors.find(c=>c.id===a.contractor_id)?.name===crewFilterName));if(!assigned.length)return '<span class="muted">No active crew assignments</span>';const started=assigned.filter(a=>latest.get(a.contractor_id)?.event_type==='started').length,completed=assigned.filter(a=>latest.get(a.contractor_id)?.event_type==='completed').length;return '<span class="muted">Crew reports: '+completed+'/'+assigned.length+' completed · '+started+' started · '+(assigned.length-started-completed)+' not started</span>'}
