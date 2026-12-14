@@ -538,9 +538,14 @@ async function assignmentSave(id){
   const {data:priorSafe,error:readError}=await client.from('job_assignments')
     .select('id,job_id,contractor_id,status,accepted_at').eq('job_id',id);
   if(readError){if(note)note.textContent='Could not verify assignments: '+readError.message;return}
-  const {data:priorPay,error:payError}=await client.rpc('green_team_owner_assignment_pay');
-  if(payError){if(note)note.textContent='Could not verify assignment pay: '+payError.message;return}
-  const priorPayById=new Map((priorPay||[]).map(p=>[p.id,p]));
+  const priorPay=[];
+  for(let offset=0;;offset+=500){
+    const page=await client.rpc('green_team_owner_assignment_pay').order('id',{ascending:true}).range(offset,offset+499);
+    if(page.error){if(note)note.textContent='Could not verify assignment pay: '+page.error.message;return}
+    priorPay.push(...(page.data||[]));
+    if((page.data||[]).length<500)break;
+  }
+  const priorPayById=new Map(priorPay.map(p=>[p.id,p]));
   if((priorSafe||[]).some(p=>!priorPayById.has(p.id))){if(note)note.textContent='Assignment pay snapshot incomplete. Refresh before saving.';return}
   const prior=(priorSafe||[]).map(p=>({...p,...priorPayById.get(p.id)}));
   const snapshot=dbAssignments.filter(x=>x.job_id===id);
