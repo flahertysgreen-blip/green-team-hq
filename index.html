@@ -11,7 +11,7 @@ async function estimateRequest(action,args={},button){
  const epoch=ownerEpoch,seq=++estimateSession;
  if(button)button.disabled=true;
  try{
-  const {data,error}=await client.rpc('hq_estimate_owner',{action,args});
+  const {data,error}=action==='schedule'?await client.rpc('hq_schedule_estimate',{args}):await client.rpc('hq_estimate_owner',{action,args});
   if(!ownerVerified||epoch!==ownerEpoch||seq!==estimateSession)return;
   if(error)throw error;
   return data;
@@ -34,21 +34,52 @@ function draftEstimate(q={}){
   if(saved)openEstimates();
  };
 }
+function bookEstimate(q){
+ modal('Schedule approved job',`<form class="form">
+ <div class="wide"><b>${safe(q.customer)} · ${billingMoney(q.cents/100)}</b><br>${safe(q.address)}
+ <p style="white-space:pre-wrap;overflow-wrap:anywhere">${safe(q.scope)}</p></div>
+ <label>Service date<input required type="date" name="day" min="${today()}" value="${chosen>=today()?chosen:today()}"></label>
+ <label>Job name for crew<input required name="service" maxlength="120" placeholder="e.g. Front bed cleanup"></label>
+ <label class="wide">Crew instructions<textarea name="instructions" maxlength="1500" rows="4" placeholder="Work details only. Leave out pricing and payment terms."></textarea></label>
+ <p class="wide muted">Adds one unassigned visit. The estimate stays private. No invoice or message will be sent.</p>
+ <button class="primary wide">Add to calendar</button></form><button onclick="openEstimates()">Back to estimates</button>`);
+ const form=$('modal').querySelector('form');
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  const f=new FormData(form),day=f.get('day'),service=f.get('service').trim();
+  if(!service)return alert('Enter a job name.');
+  const overlap=jobs.some(j=>j.property_id===q.property_id&&j.scheduled_date===day);
+  if(overlap&&!confirm('This property already has work on '+day+'. Add a separate visit for this estimate?'))return;
+  const saved=await estimateRequest('schedule',{id:q.id,revision:q.revision,day,service,instructions:f.get('instructions'),allow_overlap:overlap},form.querySelector('button'));
+  if(!saved?.job_id)return;
+  closeModal();chosen=day;month=day.slice(0,7);search='';tab='calendar';
+  if(await reload())show('Approved job scheduled for '+day+'. Assign the crew when ready.');
+ };
+}
 async function openEstimates(){
  const list=await estimateRequest('list');
  if(!list)return;
  modal('Estimates · staging',`<div class="tools"><button class="primary" onclick="draftEstimate()">+ New estimate</button><button onclick="openEstimates()">Refresh responses</button></div>
  <p>Test links only. Approvals do not schedule jobs or create invoices.</p>
  ${list.map((q,i)=>{
+ const booked=q.job_id&&jobs.find(j=>j.id===q.job_id);
  const pending=q.status==='Pending',draft=q.status==='Draft',expired=pending&&Date.parse(q.expires_at)<=Date.now();
  return `<section class="card"><div class="row"><b>${safe(q.customer)}</b><strong>${billingMoney(q.cents/100)}</strong></div>
  <small>${safe(q.address)}</small><p style="white-space:pre-wrap;overflow-wrap:anywhere">${safe(q.scope)}</p>
  <b>${expired?'Expired':safe(q.status)}</b> ${q.signer?safe(q.signer)+' · '+safe(new Date(q.responded_at).toLocaleString()):pending?' · Expires '+safe(new Date(q.expires_at).toLocaleString()):''}
- <div class="tools">${draft?`<button data-i="${i}" data-act="edit">Edit</button>`:''}
+ <div class="tools">
+ ${q.job_id?`<strong>Scheduled · ${safe(booked?.scheduled_date||'Refresh calendar')}</strong>${booked?.scheduled_date?`<button data-i="${i}" data-act="view">View day</button>`:''}`:q.status==='Approved'?`<button class="primary" data-i="${i}" data-act="schedule">Schedule job</button>`:''}
+ ${draft?`<button data-i="${i}" data-act="edit">Edit</button>`:''}
  ${draft||pending?`<button class="primary" data-i="${i}" data-act="link">${draft?'Create test link':'Replace test link'}</button><button data-i="${i}" data-act="withdraw">Withdraw</button>`:''}</div></section>`
  }).join('')||'<p>No estimates yet.</p>'}`);
  for(const button of $('modal').querySelectorAll('[data-act]'))button.onclick=async()=>{
   const q=list[button.dataset.i],action=button.dataset.act;
+  if(action==='schedule')return bookEstimate(q);
+  if(action==='view'){
+   const day=jobs.find(j=>j.id===q.job_id)?.scheduled_date;
+   if(!day)return openEstimates();
+   closeModal();tab='calendar';month=day.slice(0,7);search='';pickDay(day);return;
+  }
   if(action==='edit')return draftEstimate(q);
   if(!confirm(action==='withdraw'?'Withdraw this estimate and disable its link?':'Lock this estimate and create a 14-day test link? Any previous link will stop working.'))return;
   const result=await estimateRequest(action,{id:q.id,revision:q.revision},button);
@@ -161,7 +192,7 @@ async function reload(){
  const queries=await Promise.all([
   readAllRows('customers','id,name,phone,email,notes','name',{ascending:true}),
   readAllRows('properties','id,customer_id,property_name,address,city,state,zip_code','address',{ascending:true}),
-  readAllRows('jobs','id,property_id,service_type,description,status,scheduled_date,window_start,window_end,started_at,finished_at,route_stop_order','scheduled_date',{ascending:true,nullsFirst:false}),
+  readAllRows('jobs','id,from_estimate,property_id,service_type,description,status,scheduled_date,window_start,window_end,started_at,finished_at,route_stop_order','scheduled_date',{ascending:true,nullsFirst:false}),
   readAllRows('recurring_services','id,property_id,service_type,frequency,next_service_date,active,auto_schedule,generated_through','next_service_date',{ascending:true,nullsFirst:false})
  ]);
  if(epoch!==ownerEpoch)return false;
@@ -896,7 +927,7 @@ function closeModal(){estimateSession++;$('modal').innerHTML=''}
 async function saveRow(table,payload,id){const query=id?client.from(table).update(payload).eq('id',id).select('id').single():client.from(table).insert(payload).select('id').single();const {data,error}=await query;if(error){dbError(error);return null}closeModal();await reload();return data}
 function newServiceChoice(){modal('Schedule service',`<p>Choose the type of service to schedule.</p><div class="tools"><button class="primary" onclick="editJob()">One-time cut / job</button><button onclick="editRecurring()">Recurring service</button></div><p class="muted">Choose a property in the next screen to see route-day suggestions.</p>`)}
 function editJob(id){const j=jobs.find(x=>x.id===id),p=propFor(j),date=j?.scheduled_date||chosen;modal(j?'Edit job':'Schedule a job',`<form class="form" onsubmit="submitJob(event,'${safe(id||'')}')"><label class="wide">Property<select id="route_property" name="property_id" required onchange="routeHint()">${propertyOptions().replace('value="'+(p?.id||'')+'"','value="'+(p?.id||'')+'" selected')}</select></label><div id="route_hint" class="wide card"></div><label class="wide">Service<input name="service_type" required value="${safe(j?.service_type||'Lawn maintenance')}"></label><label>Date<input id="route_date" type="date" name="scheduled_date" required value="${safe(date)}"></label><label>Status<select name="status">${['Available','Offered','Claimed','In progress','Completed','Awaiting scheduling approval'].map(x=>`<option ${j?.status===x?'selected':''}>${x}</option>`).join('')}</select></label><label class="wide">Notes<textarea name="description" rows="4">${safe(j?.description||'')}</textarea></label><button class="primary wide" type="submit">Save to Supabase</button></form><p class="muted">Jobs are saved to your Supabase database. Subcontractor assignment and photo completion are not enabled in this staging version.</p>`);routeHint()}
-async function submitJob(e,id){e.preventDefault();const f=new FormData(e.target),d=String(f.get('scheduled_date'));const out=await saveRow('jobs',{property_id:f.get('property_id'),service_type:String(f.get('service_type')).trim(),scheduled_date:d,status:f.get('status'),description:String(f.get('description')||'')},id||null);if(out){chosen=d;month=d.slice(0,7);render()}}
+async function submitJob(e,id){e.preventDefault();const f=new FormData(e.target),d=String(f.get('scheduled_date'));const linked=jobs.find(j=>j.id===id&&j.from_estimate);if(linked&&linked.property_id!==f.get('property_id'))return alert('Keep the approved estimate on its original property.');const out=await saveRow('jobs',{property_id:f.get('property_id'),service_type:String(f.get('service_type')).trim(),scheduled_date:d,status:f.get('status'),description:String(f.get('description')||'')},id||null);if(out){chosen=d;month=d.slice(0,7);render()}}
 // Customer and property pricing is owner-only. The database stores prices separately from customer notes.
 async function readBudgetRows(table,columns){
  const rows=[];
@@ -2146,6 +2177,7 @@ function billingVisitReview(){
    else if(bills.every(i=>['void','voided','cancelled','canceled'].includes(String(i.status||'').trim().toLowerCase())))flag('Only voided or canceled invoices linked');
    continue;
   }
+  if(j.from_estimate){flag('Approved estimate · verify the quoted total in Estimates before billing');continue}
   const own=pricingFor(p.customer_id,p.id),group=pricingFor(p.customer_id);
   const hasPrice=r=>r&&r.customer_price!=null&&Number.isFinite(Number(r.customer_price))&&Number(r.customer_price)>=0;
   if(hasPrice(own)&&hasPrice(group)&&own.price_period!==group.price_period){flag('Customer and property billing periods differ');continue}
