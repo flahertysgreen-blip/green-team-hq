@@ -313,3 +313,8 @@ test('employee cancels stale assignment pagination after date or identity change
  assert.match(code,/if\(request!==routeRequest\|\|employee\?\.id!==workerId\)return \{data:\[\],stale:true,error:null\}/);
  assert.ok(employee.includes('if(assignmentResult.stale)return;'));
 });
+
+test('employee ignores malformed assignment rows before building job ID queries',()=>{
+ assert.match(employee,/visibleAssignments=\(assignments\|\|\[\]\)\.filter\(a=>a\.job_id&&/);
+ assert.match(employee,/const ids=\[\.\.\.new Set\(visibleAssignments\.map\(a=>a\.job_id\)\)\]/);
+});
