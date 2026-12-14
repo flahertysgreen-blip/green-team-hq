@@ -513,3 +513,18 @@ test('employee portal explains pending offers are not actionable',()=>{
  assert.match(employee,/Offers cannot be marked started or completed until assigned/);
  assert.match(employee,/No billing or pay details/);
 });
+
+test('employee progress counts remaining assigned work without including offers or canceled jobs',()=>{
+ const begin=employee.indexOf('const assignedCount=orderedJobs.filter(');
+ const end=employee.indexOf("loadedRouteDate=date;",begin);
+ const code=employee.slice(begin,end);
+ assert.ok(begin>=0&&end>begin);
+ assert.match(code,/remainingCount=Math\.max\(0,assignedCount-completedCount\)/);
+ assert.match(code,/remainingCount\+' remaining'/);
+ const route=[{id:'a',status:'scheduled'},{id:'b',status:'scheduled'},{id:'offer',status:'scheduled'},{id:'canceled',status:'canceled'}];
+ const actionable=new Set(['a','b']);
+ const latest=new Map([['a','completed']]);
+ const assigned=route.filter(j=>actionable.has(j.id)).length;
+ const completed=route.filter(j=>actionable.has(j.id)&&latest.get(j.id)==='completed').length;
+ assert.equal(Math.max(0,assigned-completed),1);
+});
