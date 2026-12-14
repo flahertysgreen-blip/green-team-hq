@@ -104,3 +104,35 @@ test('worker accepts only their own pending offers without payroll grants',()=>{
  assert.match(employee,/green_team_worker_accept_offer/);
  assert.match(employee,/data-accept/);
 });
+
+test('inactive workers cannot retain access to jobs, addresses, assignments or history',()=>{
+ const sql=fs.readFileSync(path.join(root,'sql/staging-active-worker-route-access.sql'),'utf8');
+ for(const name of ['green_team_is_assigned','green_team_is_assigned_property']){
+  const start=sql.indexOf('public.'+name+'(');
+  assert.ok(start>=0);
+  const body=sql.slice(start,sql.indexOf('$function$;',start));
+  assert.match(body,/c\.active is true and c\.user_id=\(select auth\.uid\(\)\)/i);
+ }
+ for(const policy of ['identity','assignments','activity']){
+  const start=sql.indexOf('alter policy staging_worker_'+policy+' ');
+  assert.ok(start>=0);
+  const body=sql.slice(start,sql.indexOf(';',start));
+  assert.match(body,/active is true/i);
+  assert.match(body,/user_id=\(select auth\.uid\(\)\)/i);
+ }
+});
+test('owner batch pay RPC preserves existing approval locks and rejects changed rounds',()=>{
+ const sql=fs.readFileSync(path.join(root,'sql/staging-owner-pay-batch.sql'),'utf8');
+ assert.match(sql,/security definer set search_path = ''/i);
+ const authorization=sql.indexOf('from public.owner_accounts where user_id=(select auth.uid())');
+ const write=sql.indexOf('perform public.green_team_owner_update_assignment_pay(');
+ assert.ok(authorization>=0&&write>authorization);
+ assert.match(sql,/v_actual is distinct from v_expected/);
+ assert.match(sql,/v_total is distinct from v_budget/);
+ assert.match(sql,/a\.accepted_at is null and a\.pay_approved is false/);
+ assert.match(sql,/r\.expected_pay,false,r\.agreed_pay,false/);
+ assert.match(sql,/revoke all on function public\.green_team_owner_apply_pay_batch\(date,jsonb\) from public,anon,authenticated/i);
+ const apply=owner.slice(owner.indexOf('async function applyPayAllocation()'),owner.indexOf('let invoiceRequest='));
+ assert.match(apply,/client\.rpc\('green_team_owner_apply_pay_batch'/);
+ assert.doesNotMatch(apply,/\.update\(/);
+});
