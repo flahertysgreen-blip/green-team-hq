@@ -43,7 +43,7 @@ async function loadRoute(){
   const rows=[];
   for(let offset=0;;offset+=500){
    const page=await db.from('job_assignments').select(columns).eq('contractor_id',workerId).order('id',{ascending:true}).range(offset,offset+499);
-   if(request!==routeRequest||employee?.id!==workerId)return {data:[],stale:true,error:null};
+   if(request!==routeRequest||employee?.id!==workerId||$('date').value!==date)return {data:[],stale:true,error:null};
    if(page.error)return {data:[],error:page.error};
    rows.push(...(page.data||[]));
    if((page.data||[]).length<500)break;
@@ -56,7 +56,7 @@ async function loadRoute(){
   assignmentResult=await readWorkerAssignments('job_id,status');
  }
  const {data:assignments,error:aError}=assignmentResult;
- if(request!==routeRequest||employee?.id!==workerId)return;
+ if(request!==routeRequest||employee?.id!==workerId||$('date').value!==date)return;
  if(aError)return status('Could not load assignments: '+aError.message,true);
  const visibleAssignments=(assignments||[]).filter(a=>a.job_id&&['offered','assigned','accepted'].includes(String(a.status||'').toLowerCase()));
  const ids=[...new Set(visibleAssignments.map(a=>a.job_id))];
@@ -67,7 +67,7 @@ async function loadRoute(){
  const jobs=[];
  for(let i=0;i<ids.length;i+=100){
   const result=await db.from('jobs').select('id,property_id,service_type,description,status,scheduled_date,route_stop_order').in('id',ids.slice(i,i+100)).eq('scheduled_date',date).order('route_stop_order',{ascending:true,nullsFirst:false});
-  if(request!==routeRequest||employee?.id!==workerId)return;
+  if(request!==routeRequest||employee?.id!==workerId||$('date').value!==date)return;
   if(result.error)return status('Could not load jobs: '+result.error.message,true);
   jobs.push(...(result.data||[]));
  }
@@ -75,7 +75,7 @@ async function loadRoute(){
  const props=[];
  for(let i=0;i<propIds.length;i+=100){
   const result=await db.from('properties').select('id,property_name,address,city,state,zip_code').in('id',propIds.slice(i,i+100));
-  if(request!==routeRequest||employee?.id!==workerId)return;
+  if(request!==routeRequest||employee?.id!==workerId||$('date').value!==date)return;
   if(result.error)return status('Could not load job addresses: '+result.error.message,true);
   props.push(...(result.data||[]));
  }
@@ -99,7 +99,7 @@ async function loadRoute(){
   const jobIds=jobs.slice(i,i+100).map(j=>j.id);
   for(let offset=0;;offset+=500){
    const page=await db.from('job_activity').select('job_id,event_type,created_at').in('job_id',jobIds).eq('contractor_id',workerId).order('created_at',{ascending:false}).order('job_id',{ascending:true}).range(offset,offset+499);
-   if(request!==routeRequest||employee?.id!==workerId)return;
+   if(request!==routeRequest||employee?.id!==workerId||$('date').value!==date)return;
    if(page.error)return status('Could not load job activity: '+page.error.message,true);
    for(const a of page.data||[])if(!latest.has(a.job_id))latest.set(a.job_id,a.event_type);
    if((page.data||[]).length<500)break;
