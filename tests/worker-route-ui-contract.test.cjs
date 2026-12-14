@@ -708,3 +708,15 @@ test('owner crew progress shows last successful load time, never stale timestamp
  assert.match(code,/crewActivity=rows;crewActivityReady=true;crewActivityLoadedAt=new Date\(\)/);
  assert.match(owner,/Last loaded: \$\{safe\(crewActivityLoadedAt\?/);
 });
+
+
+test('owner crew progress includes active assignments with no activity as not started',()=>{
+ const start=owner.indexOf('function crewActivitySummary(){');
+ const end=owner.indexOf('function crewExportActivityCsv()',start);
+ const summary=owner.slice(start,end);
+ assert.match(summary,/counts=\{started:0,completed:0,notStarted:0\}/);
+ assert.match(summary,/for\(const key of active\)/);
+ assert.match(summary,/const event=latest\.get\(key\)\?\.event_type/);
+ assert.match(summary,/else counts\.notStarted\+\+/);
+ assert.match(owner,/info\.counts\.notStarted\}\<\/b\> not started/);
+});
