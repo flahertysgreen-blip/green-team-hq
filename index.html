@@ -535,9 +535,14 @@ async function assignmentSave(id){
     wanted.push({job_id:id,contractor_id:person.id,status:'Offered',agreed_pay:entry.pay,pay_approved:!!entry.approved});
   }
   if(note)note.textContent='Checking current assignments…';
-  const {data:prior,error:readError}=await client.from('job_assignments')
-    .select('id,job_id,contractor_id,status,accepted_at,agreed_pay,pay_approved').eq('job_id',id);
+  const {data:priorSafe,error:readError}=await client.from('job_assignments')
+    .select('id,job_id,contractor_id,status,accepted_at').eq('job_id',id);
   if(readError){if(note)note.textContent='Could not verify assignments: '+readError.message;return}
+  const {data:priorPay,error:payError}=await client.rpc('green_team_owner_assignment_pay');
+  if(payError){if(note)note.textContent='Could not verify assignment pay: '+payError.message;return}
+  const priorPayById=new Map((priorPay||[]).map(p=>[p.id,p]));
+  if((priorSafe||[]).some(p=>!priorPayById.has(p.id))){if(note)note.textContent='Assignment pay snapshot incomplete. Refresh before saving.';return}
+  const prior=(priorSafe||[]).map(p=>({...p,...priorPayById.get(p.id)}));
   const snapshot=dbAssignments.filter(x=>x.job_id===id);
   const changedSinceLoad=(prior||[]).length!==snapshot.length||(prior||[]).some(row=>{
     const cached=snapshot.find(x=>x.id===row.id);
@@ -568,18 +573,25 @@ async function assignmentSave(id){
     const old=(prior||[]).find(x=>x.contractor_id===row.contractor_id);
     let result;
     if(old){
-      let query=client.from('job_assignments').update({agreed_pay:row.agreed_pay,pay_approved:row.pay_approved}).eq('id',old.id).eq('status',old.status).is('accepted_at',null).eq('pay_approved',!!old.pay_approved);
-      query=old.agreed_pay==null?query.is('agreed_pay',null):query.eq('agreed_pay',old.agreed_pay);
-      result=await query.select('id');
-    }else result=await client.from('job_assignments').insert(row).select('id');
-    if(result.error||!result.data?.length){
+      result=await client.rpc('green_team_owner_update_assignment_pay',{
+        p_assignment_id:old.id,p_expected_status:old.status,
+        p_expected_pay:old.agreed_pay,p_expected_approved:!!old.pay_approved,
+        p_new_pay:row.agreed_pay,p_new_approved:row.pay_approved
+      });
+    }else{
+      result=await client.rpc('green_team_owner_create_assignment',{
+        p_job_id:row.job_id,p_contractor_id:row.contractor_id,
+        p_pay:row.agreed_pay,p_approved:row.pay_approved
+      });
+    }
+    if(result.error||!result.data){
       if(note)note.textContent='Save stopped: '+(result.error?.message||'The assignment changed during saving')+'. Refresh to review any earlier changes.';
       return;
     }
   }
   for(const row of removed){
-    const {data,error}=await client.from('job_assignments').delete().eq('id',row.id).eq('status',row.status).is('accepted_at',null).is('agreed_pay',null).eq('pay_approved',false).select('id');
-    if(error||!data?.length){if(note)note.textContent='Removal stopped. Refresh and review the job; another change may have occurred.';return}
+    const {data,error}=await client.rpc('green_team_owner_remove_unaccepted_offer',{p_assignment_id:row.id,p_expected_status:row.status});
+    if(error||!data){if(note)note.textContent='Removal stopped. Refresh and review the job; another change may have occurred.';return}
   }
   const verified=await loadRealAssignments();
   renderAssignments();
