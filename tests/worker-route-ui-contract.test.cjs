@@ -826,3 +826,11 @@ test('employee captures recovery URL before creating auth client',()=>{
  assert.match(employee,/let recoveryMode=initialRecoveryLink/);
  assert.match(employee,/This reset link is expired or invalid/);
 });
+
+test('worker offer acceptance prevents duplicate requests and stale offline actions',()=>{
+ assert.match(employee,/offerPending\.has\(assignmentId\)/);
+ assert.match(employee,/offerPending\.add\(assignmentId\)/);
+ assert.match(employee,/offerPending\.delete\(assignmentId\)/);
+ assert.match(employee,/button\[data-job\],button\[data-accept\]/);
+ assert.match(employee,/loadedRouteDate!==day/);
+});
