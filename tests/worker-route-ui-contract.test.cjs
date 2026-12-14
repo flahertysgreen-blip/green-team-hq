@@ -1413,7 +1413,7 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       if(byId('modal').querySelector('[data-act="schedule"]')||!byId('modal').querySelector('[data-act="view"]'))throw Error('Duplicate booking control');
       closeModal();
       let intake;
-      client.rpc=async(key,params)=>{
+      client.rpc=(key,params)=>{
        if(key==='hq_estimate_intake'){
         intake=params.args;return {data:{id:'new'}};
        }
