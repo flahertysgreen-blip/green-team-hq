@@ -148,16 +148,121 @@ function parseReviewCsv(input){
  }
  if(quoted)throw new Error('A quoted CSV field is missing its closing quote.');
  finish();
+ return reviewRecords(rows);
+}
+// Read only the named Rebuilt schedule worksheet. Related review/notes sheets repeat the same visits.
+async function scheduleArchive(buffer){
+ const data=new DataView(buffer),bytes=new Uint8Array(buffer);
+ const invalid=()=>new Error('Cannot read this workbook. Use the original rebuilt schedule or save its first sheet as a UTF-8 CSV.');
+ if(bytes.length>3000000||bytes.length<22)throw invalid();
+ let end=bytes.length-22;
+ while(end>=Math.max(0,bytes.length-65557)&&data.getUint32(end,true)!==0x06054b50)end--;
+ if(end<0||data.getUint32(end,true)!==0x06054b50)throw invalid();
+ const count=data.getUint16(end+10,true),entries=new Map();
+ if(!count||count>300)throw invalid();
+ let offset=data.getUint32(end+16,true),total=0;
+ const decode=chunk=>new TextDecoder('utf-8',{fatal:true}).decode(chunk);
+ for(let i=0;i<count;i++){
+  if(offset+46>end||data.getUint32(offset,true)!==0x02014b50)throw invalid();
+  const n=data.getUint16(offset+28,true),path=decode(bytes.subarray(offset+46,offset+46+n));
+  if(entries.has(path))throw invalid();
+  entries.set(path,{method:data.getUint16(offset+10,true),size:data.getUint32(offset+24,true),
+   compressed:data.getUint32(offset+20,true),start:data.getUint32(offset+42,true),crc:data.getUint32(offset+16,true)});
+  offset+=46+n+data.getUint16(offset+30,true)+data.getUint16(offset+32,true);
+ }
+ return async path=>{
+  const entry=entries.get(path);
+  if(!entry)return null;
+  const {method,size,compressed,start,crc}=entry;
+  total+=size;
+  if(size>5000000||total>8000000||start+30>end||data.getUint32(start,true)!==0x04034b50)throw invalid();
+  const begin=start+30+data.getUint16(start+26,true)+data.getUint16(start+28,true);
+  if(begin+compressed>end||![0,8].includes(method))throw invalid();
+  const packed=bytes.subarray(begin,begin+compressed);
+  let xml=packed;
+  if(method===8){
+   if(typeof DecompressionStream==='undefined')throw invalid();
+   const stream=new Blob([packed]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+   const reader=stream.getReader();
+   xml=new Uint8Array(size);let pos=0;
+   while(true){
+    const {done,value}=await reader.read();if(done)break;
+    if(pos+value.length>size){await reader.cancel();throw invalid()}
+    xml.set(value,pos);pos+=value.length;
+   }
+   if(pos!==size)throw invalid();
+  }
+  if(xml.length!==size)throw invalid();
+  let check=-1;
+  for(const byte of xml){
+   check^=byte;
+   for(let i=0;i<8;i++)check=(check>>>1)^((check&1)?0xedb88320:0);
+  }
+  if(((~check)>>>0)!==crc)throw invalid();
+  const result=decode(xml);
+  if(/<!DOCTYPE|<!ENTITY/i.test(result))throw invalid();
+  return result;
+ };
+}
+async function parseScheduleWorkbook(buffer){
+ const read=await scheduleArchive(buffer);
+ const xml=async path=>{
+  const source=await read(path);if(!source)return null;
+  const parsed=new DOMParser().parseFromString(source,'application/xml');
+  if(parsed.getElementsByTagNameNS('*','parsererror').length)throw new Error('Invalid worksheet XML.');
+  return parsed;
+ };
+ const nodes=(parent,tag)=>parent?Array.from(parent.getElementsByTagNameNS('*',tag)):[];
+ const sheets=nodes(await xml('xl/workbook.xml'),'sheet');
+ const sheet=sheets.find(x=>x.getAttribute('name')?.trim().toLowerCase()==='rebuilt schedule');
+ if(!sheet)throw new Error('Select the workbook with a Rebuilt schedule sheet.');
+ const relId=sheet.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id');
+ const rel=nodes(await xml('xl/_rels/workbook.xml.rels'),'Relationship').find(x=>relId&&x.getAttribute('Id')===relId);
+ const target=(rel?.getAttribute('Target')||'').replace(/^\/?xl\//,'');
+ if(!/^worksheets\/sheet\d+\.xml$/.test(target)||rel.getAttribute('TargetMode')==='External')throw new Error('The schedule worksheet is unavailable.');
+ const cellText=el=>nodes(el,'t').map(t=>t.textContent).join('');
+ const strings=nodes(await xml('xl/sharedStrings.xml'),'si').map(cellText);
+ const rows=nodes(await xml('xl/'+target),'row');
+ if(!rows.length||rows.length>5001)throw new Error('Use a worksheet with 1 to 5,000 schedule entries.');
+ const fields=rows.map(row=>{
+  const result=Array(9).fill('');
+  for(const cell of nodes(row,'c')){
+   const column=cell.getAttribute('r')?.match(/^([A-I])\d+$/)?.[1];if(!column)continue;
+   if(nodes(cell,'f').length)throw new Error('Save schedule formulas as values before review.');
+   const type=cell.getAttribute('t'),raw=nodes(cell,'v')[0]?.textContent||'';
+   let v=type==='s'?strings[Number(raw)]:type==='inlineStr'?cellText(cell):raw;
+   if(v===undefined||type==='e')throw new Error('A schedule cell is invalid.');
+   if((column==='A'||column==='G')&&(!type||type==='n')&&/^\d{5}$/.test(v))v=new Date((Number(v)-25569)*86400000).toISOString().slice(0,10);
+   result[column.charCodeAt(0)-65]=v.trim();
+  }
+  return result;
+ });
+ return reviewRecords(fields);
+}
+function reviewRecords(rows){
  const header=(rows.shift()||[]).map(x=>x.toLowerCase());
- const missing=reviewFields.filter(k=>!header.includes(k));
- if(missing.length)throw new Error('Missing columns: '+missing.join(', ')+'. Use the Lawn Buddy import review format.');
+ const combined=['source','customer','address','service','date','amount','review'];
+ const rebuilt=['scheduled date','customer','property / address','service','listed amount','type','original lawn buddy date','review / route notes','source'];
+ const format=[reviewFields,rebuilt,combined].find(columns=>columns.every(k=>header.includes(k)));
+ if(!format)throw new Error('Missing columns. Choose a Lawn Buddy review file or the Rebuilt schedule worksheet.');
  if(new Set(header).size!==header.length)throw new Error('Duplicate column headings. Keep one copy of each column.');
- if(!rows.length)throw new Error('No records below the CSV header.');
+ if(!rows.length)throw new Error('No records below the header.');
  return rows.map((fields,i)=>{
   if(fields.length!==header.length)throw new Error('Record '+(i+2)+' has the wrong column count. Check its commas and quotes.');
-  const record={number:i+2};
-  for(const k of reviewFields)record[k]=fields[header.indexOf(k)];
-  return record;
+  const record={number:i+2},value=k=>fields[header.indexOf(k)];
+  if(format===reviewFields){
+   for(const k of reviewFields)record[k]=value(k);
+   return record;
+  }
+  const detailed=format===rebuilt;
+  const note=value(detailed?'review / route notes':'review');
+  const type=detailed?value('type'):'Job';
+  const estimate=/estimate/i.test(type)||/estimate/i.test(note);
+  return {...record,byName:true,customer:value('customer'),lawn_buddy_customer_id:'',
+   property_address:value(detailed?'property / address':'address'),service:value('service'),
+   lawn_buddy_date:value(detailed?'original lawn buddy date':'date'),scheduled_date:value(detailed?'scheduled date':'date'),
+   amount_as_listed:value(detailed?'listed amount':'amount'),entry_type:estimate?'Estimate':/^scheduled service$|^job$/i.test(type)?'Job':type,
+   review_note:note};
  });
 }
 function reviewKey(v){return String(v||'').normalize('NFKC').trim().toLowerCase().replace(/[.,]/g,'').replace(/\s+/g,' ')}
@@ -178,7 +283,7 @@ function reviewPlan(records,loaded,asOf){
  }
  for(const j of loaded.jobs)if(links.has(j.property_id))saved.add(key([links.get(j.property_id),j.scheduled_date]));
  for(const r of records){
-  const id=reviewKey(r.lawn_buddy_customer_id),name=reviewKey(r.customer),addr=reviewKey(r.property_address);
+  const name=reviewKey(r.customer),id=r.byName?name:reviewKey(r.lawn_buddy_customer_id),addr=reviewKey(r.property_address);
   if(id&&name){add(names,id,name);add(ids,name,id)}
   if(id&&addr)add(addresses,addr,id);
   if(reviewKey(r.entry_type)!=='job'||!addr||!reviewDateValid(r.scheduled_date))continue;
@@ -186,7 +291,7 @@ function reviewPlan(records,loaded,asOf){
   add(sameVisit,key([addr,r.scheduled_date,reviewKey(r.service)]),r.number);
  }
  return records.map(r=>{
-  const id=reviewKey(r.lawn_buddy_customer_id),name=reviewKey(r.customer),addr=reviewKey(r.property_address);
+  const name=reviewKey(r.customer),id=r.byName?name:reviewKey(r.lawn_buddy_customer_id),addr=reviewKey(r.property_address);
   const date=r.scheduled_date,kind=reviewKey(r.entry_type),note=r.review_note;
   const reasons=[];
   const estimate=kind==='estimate'||/\bestimate\b/i.test(note);
@@ -198,12 +303,13 @@ function reviewPlan(records,loaded,asOf){
   if(addresses.get(addr)?.size>1)reasons.push('Address shared across customers');
   if(!reviewKey(r.service))reasons.push('Service missing');
   const relative=/\b(today|tomorrow|yesterday)\b/i.test(r.lawn_buddy_date);
-  if(relative)reasons.push('Confirm relative date');
+  if(relative||/relative date today|verify relative today/i.test(note))reasons.push('Confirm relative date');
   else if(!reviewDateValid(date))reasons.push('Missing or invalid date');
   if(reviewDateValid(date)){
    const raw=r.lawn_buddy_date.match(/(?:^|\s)(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+   if(reviewDateValid(r.lawn_buddy_date)&&r.lawn_buddy_date!==date)reasons.push('Proposed date change');
    if(raw&&[raw[3],raw[1].padStart(2,'0'),raw[2].padStart(2,'0')].join('-')!==date)reasons.push('Dates disagree');
-   if(date<asOf)reasons.push('Past visit');
+   if(!relative&&!/relative date today/i.test(note)&&date<asOf)reasons.push('Past visit');
    if(/-(12-25|01-01)$/.test(date)||/holiday/i.test(note))reasons.push('Confirm holiday service');
   }
   const stop=key([addr,date]);
@@ -226,10 +332,10 @@ function clearFileReview(){
 }
 function reviewPanel(){
  return '<section class="card review-panel" aria-labelledby="reviewTitle">'+
- '<div class="row"><h3 id="reviewTitle">Review a Lawn Buddy CSV</h3><span class="muted">Owner only · Local preview</span></div>'+
- '<p>Choose an import review CSV to compare with the records loaded in HQ. No rows are uploaded, scheduled or billed. Prices and addresses still need verification.</p>'+
- '<details><summary>Required column names</summary><p class="muted">'+reviewFields.join(', ')+'</p></details>'+
- '<div class="tools"><input id="reviewInput" type="file" accept=".csv,text/csv" aria-label="Lawn Buddy import review CSV" onchange="readReviewFile(this)">'+
+ '<div class="row"><h3 id="reviewTitle">Review a Lawn Buddy schedule</h3><span class="muted">Owner only · Local preview</span></div>'+
+ '<p>Choose the rebuilt schedule workbook (.xlsx) or a review CSV. Only the Rebuilt schedule worksheet is read. No rows are uploaded, scheduled or billed. Prices and addresses still need verification.</p>'+
+ '<details><summary>Original review CSV columns</summary><p class="muted">'+reviewFields.join(', ')+'</p></details>'+
+ '<div class="tools"><input id="reviewInput" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="Lawn Buddy schedule file" onchange="readReviewFile(this)">'+
  '<button type="button" onclick="clearFileReview();renderLaunchReadiness()">Clear preview</button></div>'+
  '<div id="reviewOutput" aria-live="polite">'+reviewResults()+'</div></section>';
 }
@@ -241,9 +347,11 @@ async function readReviewFile(input){
  if($('reviewOutput'))$('reviewOutput').textContent=reviewMessage;
  try{
   if(file.size>3000000)throw new Error('Choose a file under 3 MB.');
-  const content=await file.text();
+  const excel=/\.xlsx$/i.test(file.name);
+  const content=excel?await file.arrayBuffer():await file.text();
   if(!ownerVerified||ownerEpoch!==epoch||current!==reviewRequest)return;
-  const rows=parseReviewCsv(content);
+  const rows=excel?await parseScheduleWorkbook(content):parseReviewCsv(content);
+  if(!ownerVerified||ownerEpoch!==epoch||current!==reviewRequest)return;
   fileReview={name:file.name,rows};reviewMessage='';
   const plan=reviewPlan(rows,{customers,properties,jobs},today());
   if(!plan.some(r=>r.bucket==='hold'))reviewFilter=plan.some(r=>r.bucket==='candidate')?'candidate':'estimate';
@@ -278,11 +386,11 @@ function reviewResults(){
  const controls=Object.entries(labels).map(([group,label])=>'<button type="button" aria-pressed="'+(reviewFilter===group)+'" class="'+(reviewFilter===group?'primary':'')+'" onclick="selectReviewGroup(\''+group+'\')">'+safe(label)+' ('+reviewSubset(all,group).length+')</button>').join('');
  const table=view.slice(offset,offset+size).map(r=>{
   const label=r.bucket==='candidate'?'Schedule candidate':r.reasons.join(' · ');
-  return '<tr><td>'+r.number+'</td><td><b>'+safe(r.customer||'Missing customer')+'</b><br>'+safe(r.property_address||'Missing address')+'</td><td>'+safe(r.service||'Missing service')+'<br>'+safe(r.scheduled_date||r.lawn_buddy_date||'Date missing')+'</td><td>'+safe(r.hasAmount?r.amount_as_listed:'Check price')+'</td><td>'+safe(label)+(r.review_note?'<div class="muted">'+safe(r.review_note)+'</div>':'')+'</td></tr>';
+  return '<tr><td>'+r.number+'</td><td><b>'+safe(r.customer||'Missing customer')+'</b><br>'+safe(r.property_address||'Missing address')+'</td><td>'+safe(r.service||'Missing service')+'<br>'+safe(r.scheduled_date||r.lawn_buddy_date||'Date missing')+(r.scheduled_date&&reviewDateValid(r.lawn_buddy_date)&&r.scheduled_date!==r.lawn_buddy_date?'<br>Original: '+safe(r.lawn_buddy_date):'')+'</td><td>'+safe(r.hasAmount?r.amount_as_listed:'Check price')+'</td><td>'+safe(label)+(r.review_note?'<div class="muted">'+safe(r.review_note)+'</div>':'')+'</td></tr>';
  }).join('');
  const pages=view.length>size?'<div class="tools"><button '+(offset===0?'disabled':'')+' onclick="selectReviewGroup(reviewFilter,reviewPage-1)">Previous</button><span>'+ (offset+1)+'–'+Math.min(offset+size,view.length)+' of '+view.length+'</span><button '+(offset+size>=view.length?'disabled':'')+' onclick="selectReviewGroup(reviewFilter,reviewPage+1)">Next</button></div>':'';
- return '<div class="ok"><b>'+safe(fileReview.name)+'</b> · '+all.length+' records · '+unique('lawn_buddy_customer_id')+' customer IDs · '+unique('property_address')+' address labels</div>'+
- '<div class="tools">'+controls+'</div><p class="muted">The amount check overlaps the job groups. A zero or missing amount never sets a price. Estimates stay separate. Only the displayed file and loaded HQ records are compared.</p>'+
+ return '<div class="ok"><b>'+safe(fileReview.name)+'</b> · '+all.length+' records · '+(all[0]?.byName?unique('customer')+' customer names':unique('lawn_buddy_customer_id')+' customer IDs')+' · '+unique('property_address')+' address labels</div>'+
+ (all[0]?.byName?'<p class="muted">This file has no customer IDs. Names are for review only. Check the customer and street address together.</p>':'')+'<div class="tools">'+controls+'</div><p class="muted">The amount check overlaps the job groups. A zero or missing amount never sets a price. Estimates stay separate. Only the displayed file and loaded HQ records are compared.</p>'+
  '<div class="row"><b>'+labels[reviewFilter]+' · '+view.length+'</b><button '+(!view.length?'disabled':'')+' onclick="downloadReviewGroup()">Download this group as CSV</button></div>'+
  (table?'<div class="review-table"><table><thead><tr><th>Record</th><th>Customer / address</th><th>Service / date</th><th>Listed</th><th>Review</th></tr></thead><tbody>'+table+'</tbody></table></div>':'<p>No matching records.</p>')+pages;
 }
