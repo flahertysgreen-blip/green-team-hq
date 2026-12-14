@@ -643,3 +643,13 @@ test('owner progress counts exclude reassigned workers while preserving activity
  assert.match(owner,/history below and CSV retain earlier workers' activity after reassignment/);
  assert.doesNotMatch(owner,/Only the latest 1,000 activity events are loaded/);
 });
+
+
+test('owner route activity counts are scoped to the selected route jobs',()=>{
+ const start=owner.indexOf('function crewActivitySummary(){');
+ const end=owner.indexOf('function crewExportActivityCsv()',start);
+ const summary=owner.slice(start,end);
+ assert.match(summary,/const ids=new Set\(crewOrdered\(\)\.map\(j=>j\.id\)\)/);
+ assert.match(summary,/dbAssignments\.filter\(a=>ids\.has\(a\.job_id\)&&\['assigned','accepted'\]/);
+ assert.match(summary,/if\(active\.has\(key\)&&a\.event_type in counts\)/);
+});
