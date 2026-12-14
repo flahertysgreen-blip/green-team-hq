@@ -1340,6 +1340,13 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       if(byId('content').textContent.includes('123 Mock St'))throw new Error('Calendar preview still visible');
       byId('tabLaunch').click();
      }
+     if(['Billing','Customers'].includes(name)){
+      const review=byId('contactReview');
+      if(!review?.textContent.includes('1 of 1 missing both'))throw new Error('Missing contact review');
+      review.open=true;review.querySelector('button').click();
+      if(byId('modal').querySelector('input[name="name"]')?.value!=='Pilot Customer')throw new Error('Wrong contact');
+      closeModal();review.open=false;
+     }
      if(name==='Customers'){
       byId('content').querySelector('button.primary').click();
       const form=byId('modal').querySelector('form'),f=form.elements;
