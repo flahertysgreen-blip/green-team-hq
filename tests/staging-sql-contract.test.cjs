@@ -61,3 +61,10 @@ test('owner membership and dangerous table privileges are restricted',()=>{
   assert.match(lock,/revoke all on public\.owner_accounts/i);
   assert.match(grants,/revoke truncate,references,trigger/i);
 });
+
+test('worker activity accepts actionable status regardless of capitalization',()=>{
+  const sql=fs.readFileSync(path.join(root,'sql/staging-worker-activity-status-normalization.sql'),'utf8');
+  assert.match(sql,/lower\(trim\(a\.status\)\) in \('accepted','assigned'\)/i);
+  assert.match(sql,/c\.user_id=\(select auth\.uid\(\)\)/i);
+  assert.match(sql,/revoke all on function/i);
+});
