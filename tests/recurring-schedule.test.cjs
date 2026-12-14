@@ -1,0 +1,7 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const vm=require('node:vm');const source=fs.readFileSync('index.html','utf8');
+function extract(name,next){const start=source.indexOf('function '+name+'(');const end=source.indexOf('\nfunction '+next+'(',start);assert.ok(start>=0&&end>start,'function '+name+' exists');return source.slice(start,end);}
+const dateAdd=extract('dateAdd','today');const isSummer=extract('isSummer','nextVisit');const nextVisit=extract('nextVisit','previewRecurring');const context={Date};vm.createContext(context);vm.runInContext(dateAdd+'\n'+isSummer+'\n'+nextVisit,context);
+test('year-round biweekly recurrence advances exactly 14 calendar days',()=>{assert.equal(context.nextVisit('2026-12-13','biweekly'),'2026-12-27');assert.equal(context.nextVisit('2027-01-03','biweekly'),'2027-01-17');});
+test('year-round weekly recurrence advances seven days',()=>{assert.equal(context.nextVisit('2026-12-13','weekly'),'2026-12-20');});
+test('monthly recurrence clamps end-of-month dates safely',()=>{assert.equal(context.nextVisit('2027-01-31','monthly'),'2027-02-28');assert.equal(context.nextVisit('2028-01-31','monthly'),'2028-02-29');});
+test('seasonal schedule switches winter to weekly summer cadence',()=>{assert.equal(context.nextVisit('2027-03-28','seasonal'),'2027-04-04');});
