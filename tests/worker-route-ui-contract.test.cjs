@@ -771,3 +771,13 @@ test('employee route summary separates cancelled stops from offers and work prog
  assert.ok(code.indexOf('counts.cancelled++;continue')<code.indexOf('counts.offers++;continue'));
  assert.match(code,/counts\.cancelled\+' cancelled'/);
 });
+
+
+test('employee route activity history fails closed when network query throws',()=>{
+ const start=employee.indexOf('// Read complete activity history in bounded pages.');
+ const end=employee.indexOf('const counts={notStarted:',start);
+ const code=employee.slice(start,end);
+ assert.match(code,/try\{page=await db\.from\('job_activity'\)/);
+ assert.match(code,/catch\(err\)\{if\(request!==routeRequest/);
+ assert.match(code,/return status\('Could not load job activity: '\+\(err\?\.message\|\|'Network error'\),true\)/);
+});
