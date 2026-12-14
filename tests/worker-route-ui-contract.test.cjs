@@ -879,3 +879,39 @@ test('billing reconciliation counts only matching customer, pricing and month to
  assert.equal(balance(p,d.period,drafts).due,60.49);
  assert.equal(balance(p,d.period,[...drafts,{...d,amount:'61'}]).credit,0.51);
 });
+
+test('Chrome renders the correct owner form for recovery and rate limits offline',t=>{
+ const {execFileSync}=require('node:child_process');
+ const chrome=['/usr/bin/google-chrome','/opt/google/chrome/chrome','/usr/lib/chromium/chromium'].find(p=>fs.existsSync(p));
+ if(!chrome)return t.skip('Chrome unavailable');
+ const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'hq-owner-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'owner.html');
+ const fake=`<script>
+ window.supabase={createClient(){return {auth:{
+  onAuthStateChange(){},
+  async getSession(){return {data:{session:location.hash?{access_token:'fixture'}:null}}},
+  async resetPasswordForEmail(){return {error:{status:429}}}
+ }}}};
+ window.addEventListener('load',async()=>{
+  const el=id=>document.getElementById(id);
+  if(!location.hash){
+   el('email').value='qa@example.invalid';
+   await requestPasswordReset();
+  }
+  const visible=['login','passwordReset','workspace'].filter(id=>el(id).getClientRects().length);
+  document.body.textContent='RESULT '+visible.join(',')+' '+el('message').textContent+' disabled='+el('sendReset').disabled;
+ });
+ </script>`;
+ const fixture=owner.replace(/<script src="[^"]+"><\/script>/,()=>fake);
+ assert.doesNotMatch(fixture,/<script src=/);
+ fs.writeFileSync(file,fixture);
+ function inspect(hash){
+  const output=execFileSync(chrome,['--headless','--disable-background-networking','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile','--virtual-time-budget=1200','--dump-dom',require('node:url').pathToFileURL(file).href+hash],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']});
+  return output.match(/<body[^>]*>(RESULT [^<]*)/)?.[1]||'No result';
+ }
+ assert.match(inspect('#type=recovery&access_token=fixture'),/^RESULT passwordReset Reset link verified/);
+ assert.match(inspect('#error_code=otp_expired'),/^RESULT login This reset link is expired/);
+ assert.match(inspect('#type=recovery&access_token=stale'),/^RESULT login This reset link is expired/);
+ assert.match(inspect(''),/^RESULT login Too many reset requests.*disabled=true/);
+});
