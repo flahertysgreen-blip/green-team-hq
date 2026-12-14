@@ -31,7 +31,7 @@ test('owner confirms saved route against reloaded assignment order',()=>{
  assert.match(owner,/\.in\('id',assignmentIds\)/);
 });
 test('employee route respects worker order with shared fallback',()=>{
- assert.ok(employee.includes("readWorkerAssignments('job_id,status,route_stop_order')"));
+ assert.ok(employee.includes("readWorkerAssignments('id,job_id,status,route_stop_order')"));
  assert.match(employee,/assignmentByJob\.get\(j\.id\)\?\.route_stop_order/);
  assert.match(employee,/My saved stop order:/);
  assert.match(employee,/Shared stop order:/);
