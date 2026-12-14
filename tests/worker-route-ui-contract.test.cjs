@@ -310,7 +310,7 @@ test('employee cancels stale assignment pagination after date or identity change
  const end=employee.indexOf('\n let assignmentResult=',begin);
  const code=employee.slice(begin,end);
  assert.ok(begin>=0&&end>begin);
- assert.match(code,/if\(request!==routeRequest\|\|employee\?\.id!==workerId\)return \{data:\[\],stale:true,error:null\}/);
+ assert.match(code,/if\(request!==routeRequest\|\|employee\?\.id!==workerId\|\|\$\('date'\)\.value!==date\)return \{data:\[\],stale:true,error:null\}/);
  assert.ok(employee.includes('if(assignmentResult.stale)return;'));
 });
 
@@ -333,13 +333,14 @@ test('employee pagination executes across 500-row boundary and rejects stale req
  const end=employee.indexOf('\n let assignmentResult=',begin);
  assert.ok(begin>=0&&end>begin);
  const source=employee.slice(begin,end);
- async function execute(pages,staleAfterFirst=false){
+ async function execute(pages,staleAfterFirst=false,changeDate=false){
   const workerId='worker-1',employee={id:workerId},request=1,calls=[];
-  const context={workerId,employee,request,routeRequest:1};
+  const date='2026-12-13',field={value:date};
+  const context={workerId,employee,request,routeRequest:1,date,$:()=>field};
   const db={from(table){
    assert.equal(table,'job_assignments');
    return {select(){return this},eq(field,value){assert.equal(field,'contractor_id');assert.equal(value,workerId);return this},order(){return this},
-    async range(start,end){calls.push([start,end]);const page=pages.shift();if(staleAfterFirst)context.routeRequest=2;return page;}
+    async range(start,end){calls.push([start,end]);const page=pages.shift();if(staleAfterFirst)context.routeRequest=2;if(changeDate)field.value='2026-12-14';return page;}
    };
   }};
   context.db=db;
@@ -356,6 +357,9 @@ test('employee pagination executes across 500-row boundary and rejects stale req
  const stale=await execute([{data:first}],true);
  assert.equal(stale.result.stale,true);
  assert.equal(stale.calls.length,1);
+ const changedDate=await execute([{data:first}],false,true);
+ assert.equal(changedDate.result.stale,true);
+ assert.equal(changedDate.calls.length,1);
 });
 
 test('employee activity preflight rejects stale date and route before insert',()=>{
