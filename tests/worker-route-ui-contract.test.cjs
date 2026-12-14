@@ -1460,3 +1460,12 @@ test('workbook preview refuses an invalid ZIP and never evaluates formulas',asyn
  assert.match(owner,/Save schedule formulas as values before review/);
  assert.match(owner,/total>8000000/);
 });
+test('review respects the Thursday close, year rollover and unconfirmed dates',()=>{
+ const c=fileReviewContext();
+ const rows=['2026-12-24','2026-12-25','2026-12-31','2027-01-01','2026-12-30',''].map((scheduled_date,i)=>({scheduled_date,reasons:i===4?['Confirm relative date']:[]}));
+ assert.deepEqual(c.reviewWindow(rows,'week:2026-12-31'),rows.slice(1,3));
+ assert.deepEqual(c.reviewWindow(rows,'day:2026-12-31'),rows.slice(2,3));
+ assert.deepEqual(c.reviewWindow(rows,'undated'),rows.slice(4));
+ assert.equal(c.reviewThursday('2027-01-01'),'2027-01-07');
+ assert.equal(c.reviewWindow(rows,'day:2026-12-30').length,0);
+});
