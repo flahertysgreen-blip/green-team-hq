@@ -1280,6 +1280,25 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
      const view=byId('content').textContent;
      if(errors.length||!view||last===view)throw new Error('Tab '+name+' '+errors.join(' '));
      last=view;
+     if(name==='Calendar'){
+      const prior=jobs;
+      jobs=[rows.jobs[0],...Array.from({length:5},(_,i)=>({...rows.jobs[0],id:'rain'+i,status:'Available'}))];
+      month='2026-12';chosen='2026-12-01';renderCalendar();
+      const cells=document.querySelectorAll('.grid .day'),start=cells[16],end=cells[17];
+      const drag=(el,type)=>el.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:new DataTransfer()}));
+      if(start.querySelectorAll('.event[draggable=true]').length!==5)throw new Error('Calendar drag eligibility');
+      drag(start.querySelector('.rainHandle'),'dragstart');drag(end,'dragover');drag(end,'drop');
+      const data=new FormData(byId('modal').querySelector('form'));
+      if(data.get('source_date')!=='2026-12-17'||data.get('new_date')!=='2026-12-18'||data.getAll('move_job').length!==5||data.getAll('move_job').includes('j'))throw new Error('Rain day selection');
+      closeModal();
+      const previousConfirm=window.confirm;
+      let prompted=false;
+      window.confirm=()=>{prompted=true;return false};
+      drag(start.querySelector('.event[draggable=true]'),'dragstart');drag(end,'drop');
+      window.confirm=previousConfirm;
+      if(!prompted||jobs.some(j=>j.scheduled_date!=='2026-12-17'))throw new Error('Single visit cancel');
+      jobs=prior;renderCalendar();
+     }
      if(name==='Launch'){
       const transfer=new DataTransfer();
       const data='customer,lawn_buddy_customer_id,property_address,service,lawn_buddy_date,scheduled_date,amount_as_listed,entry_type,review_note\n'+
