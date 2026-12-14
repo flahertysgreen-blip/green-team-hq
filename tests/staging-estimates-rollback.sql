@@ -1,0 +1,32 @@
+begin;
+do $$
+declare o uuid:=(select user_id from public.owner_accounts limit 1); p uuid:=(select id from public.properties limit 1);
+ a jsonb; b jsonb; c jsonb; payload jsonb:=jsonb_build_object('property_id',p,'scope','QA','cents',12345);
+begin
+ set local role authenticated;
+ perform set_config('request.jwt.claim.sub',gen_random_uuid()::text,true);
+ begin perform public.hq_estimate_owner('list');raise exception 'Non-owner access';exception when insufficient_privilege then null;end;
+ perform set_config('request.jwt.claim.sub',o::text,true);
+ a:=public.hq_estimate_owner('save',payload);
+ a:=public.hq_estimate_owner('save',payload||a);
+ b:=public.hq_estimate_owner('link',a);
+ c:=public.hq_estimate_owner('link',b);
+ set local role anon;
+ if public.hq_estimate_review(b->>'token') is not null then raise exception 'Rotated token';end if;
+ if public.hq_estimate_review(c->>'token')->>'cents' is distinct from '12345' then raise exception 'Amount';end if;
+ if public.hq_estimate_review(c->>'token','Approved','QA Owner')->>'status' is distinct from 'Approved' then raise exception 'Approve';end if;
+ if public.hq_estimate_review(c->>'token','Declined','QA Owner') is not null then raise exception 'Replay';end if;
+ set local role authenticated;
+ if not (public.hq_estimate_owner('list') @> '[{"signer":"QA Owner","status":"Approved"}]') then raise exception 'Missing owner result';end if;
+ a:=public.hq_estimate_owner('link',public.hq_estimate_owner('save',payload));
+ perform public.hq_estimate_owner('withdraw',a);
+ if public.hq_estimate_review(a->>'token') is not null then raise exception 'Withdraw';end if;
+ a:=public.hq_estimate_owner('link',public.hq_estimate_owner('save',payload));
+ if public.hq_estimate_review(a->>'token','Declined','QA Tester')->>'status' is distinct from 'Declined' then raise exception 'Decline';end if;
+ a:=public.hq_estimate_owner('link',public.hq_estimate_owner('save',payload));
+ reset role;
+ update hq_quotes.estimates set expires_at=now()-interval '1 minute' where id=(a->>'id')::uuid;
+ if public.hq_estimate_review(a->>'token') is not null then raise exception 'Expired';end if;
+end $$;
+select 'passed' result;
+rollback;
