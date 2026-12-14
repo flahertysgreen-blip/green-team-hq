@@ -535,9 +535,15 @@ async function assignmentSave(id){
     wanted.push({job_id:id,contractor_id:person.id,status:'Offered',agreed_pay:entry.pay,pay_approved:!!entry.approved});
   }
   if(note)note.textContent='Checking current assignments…';
-  const {data:priorSafe,error:readError}=await client.from('job_assignments')
-    .select('id,job_id,contractor_id,status,accepted_at').eq('job_id',id);
-  if(readError){if(note)note.textContent='Could not verify assignments: '+readError.message;return}
+  const priorSafe=[];
+  for(let offset=0;;offset+=500){
+    const page=await client.from('job_assignments')
+      .select('id,job_id,contractor_id,status,accepted_at')
+      .eq('job_id',id).order('id',{ascending:true}).range(offset,offset+499);
+    if(page.error){if(note)note.textContent='Could not verify assignments: '+page.error.message;return}
+    priorSafe.push(...(page.data||[]));
+    if((page.data||[]).length<500)break;
+  }
   const priorPay=[];
   for(let offset=0;;offset+=500){
     const page=await client.rpc('green_team_owner_assignment_pay').order('id',{ascending:true}).range(offset,offset+499);
