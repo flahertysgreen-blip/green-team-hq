@@ -36,3 +36,5 @@ A read-only `information_schema.columns` query on the existing Supabase project 
 Production metadata also reports RLS enabled on 15 application tables, including `recurring_services`, `job_financials`, `job_offers`, `job_photos`, `contractor_pay`, and `estimates`. RLS enabled does not establish that individual policies are correct. **No customer rows were queried or copied.**
 
 **Next action:** review existing migration SQL and function definitions, reconcile missing `recurring_pay_rules`, then create a reviewed schema and authorization test plan for staging. Do not copy production policies without checking worker visibility and owner financial restrictions.
+
+Read-only function inventory found `green_team_owner_assignment_pay()` and `green_team_save_route_order(p_day date, p_stops jsonb)`, but **did not find `green_team_save_worker_route`**, despite the owner dashboard referencing it. Treat that RPC as a separate integration blocker until its intended behavior and authorization are defined.
