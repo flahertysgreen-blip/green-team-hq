@@ -402,3 +402,14 @@ test('employee cannot record work from a route loaded for another date',()=>{
  assert.ok(code.indexOf(guard)<code.indexOf("confirm('Record "));
  assert.ok(code.indexOf(guard)<code.indexOf("db.from('job_activity').insert("));
 });
+
+test('employee rechecks active assignment before recording job activity',()=>{
+ const begin=employee.indexOf("$('stops').addEventListener('click',async e=>");
+ const end=employee.indexOf("\n$('printRoute').addEventListener",begin);
+ const code=employee.slice(begin,end);
+ const verify=code.indexOf("db.from('job_assignments').select('status').eq('contractor_id',workerId).eq('job_id',jobId).in('status',['assigned','accepted']).limit(1)");
+ const insert=code.indexOf("db.from('job_activity').insert(");
+ assert.ok(verify>=0&&insert>verify);
+ assert.ok(code.indexOf('if(!currentAssignment?.length)',verify)<insert);
+ assert.ok(code.indexOf('if(assignmentError)',verify)<insert);
+});
