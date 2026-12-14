@@ -86,8 +86,9 @@ async function loadRoute(){
  // assignment over an offer so the worker sees the correct saved stop order.
  for(const a of visibleAssignments){
   const previous=assignmentByJob.get(a.job_id);
-  const priority=x=>['assigned','accepted'].includes(String(x?.status||'').toLowerCase())?1:0;
-  if(!previous||priority(a)>priority(previous))assignmentByJob.set(a.job_id,a);
+  const priority=x=>({offered:0,assigned:1,accepted:2})[String(x?.status||'').toLowerCase()]??-1;
+  const hasOrder=x=>x?.route_stop_order!=null&&Number.isFinite(Number(x.route_stop_order));
+  if(!previous||priority(a)>priority(previous)||(priority(a)===priority(previous)&&hasOrder(a)&&!hasOrder(previous)))assignmentByJob.set(a.job_id,a);
  }
  const rank=j=>{
   const own=assignmentByJob.get(j.id)?.route_stop_order;
