@@ -232,3 +232,32 @@ test('owner reload paginates every core collection with stable sort and fails cl
  }
  assert.doesNotMatch(reload,/\.limit\(1000\)/);
 });
+
+test('dashboard pagination actually combines pages and propagates page errors',async()=>{
+ const begin=owner.indexOf('async function readAllRows(');
+ const end=owner.indexOf('\n const queries=await Promise.all',begin);
+ assert.ok(begin>=0&&end>begin);
+ const source=owner.slice(begin,end);
+ async function run(pages){
+  const calls=[];
+  const client={from(table){
+   const query={
+    select(columns){calls.push({table,columns});return this},
+    order(column,options){calls.push({order:column,options});return this},
+    async range(start,end){calls.push({start,end});return pages.shift()||{data:[]}}
+   };
+   return query;
+  }};
+  const readAllRows=vm.runInNewContext('('+source.replace(/^async function readAllRows/,'async function')+')',{client});
+  const result=await readAllRows('jobs','id','scheduled_date',{ascending:true});
+  return {result,calls};
+ }
+ const first=Array.from({length:500},(_,i)=>({id:String(i)}));
+ const second=[{id:'500'},{id:'501'}];
+ const good=await run([{data:first},{data:second}]);
+ assert.equal(good.result.data.length,502);
+ assert.deepEqual(good.calls.filter(c=>c.start!==undefined).map(c=>[c.start,c.end]),[[0,499],[500,999]]);
+ const bad=await run([{data:first},{error:{message:'Page two failed'}}]);
+ assert.equal(bad.result.error.message,'Page two failed');
+ assert.equal(bad.result.data.length,0,'partial data must never be treated as complete');
+});
