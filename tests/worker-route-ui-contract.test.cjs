@@ -449,3 +449,16 @@ test('empty employee route records selected date but keeps printing disabled',()
  assert.ok(employee.slice(routeStart,begin).includes("$('printRoute').disabled=true"));
  assert.ok(!code.includes("$('printRoute').disabled=false"));
 });
+
+test('employee date validation rejects nonexistent calendar dates',()=>{
+ const begin=employee.indexOf('async function loadRoute(){');
+ const end=employee.indexOf('async function readWorkerAssignments(',begin);
+ const code=employee.slice(begin,end);
+ assert.match(code,/Date\.parse\(date\)/);
+ assert.match(code,/new Date\(date\)\.toISOString\(\)\.slice\(0,10\)!==date/);
+ const valid=date=>/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date;
+ assert.equal(valid('2028-02-29'),true);
+ assert.equal(valid('2027-02-29'),false);
+ assert.equal(valid('2026-13-01'),false);
+ assert.equal(valid('2026-12-13'),true);
+});
