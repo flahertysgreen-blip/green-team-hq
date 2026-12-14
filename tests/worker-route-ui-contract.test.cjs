@@ -539,3 +539,15 @@ test('employee route refresh time is shown only after successful load and cleare
  assert.ok(route.indexOf("Last refreshed:")>route.indexOf("if(!ids.length)"));
  assert.ok(route.lastIndexOf("Last refreshed:")>route.indexOf("$('stops').innerHTML="));
 });
+
+test('returning to employee route refreshes assignments without interrupting activity',()=>{
+ const start=employee.indexOf("document.addEventListener('visibilitychange'");
+ const end=employee.indexOf("$('refresh').addEventListener",start);
+ assert.ok(start>=0&&end>start);
+ const code=employee.slice(start,end);
+ assert.match(code,/document\.visibilityState==='visible'/);
+ assert.match(code,/employee&&loadedRouteDate/);
+ assert.match(code,/\$\('date'\)\.value===loadedRouteDate/);
+ assert.match(code,/!activityPending\.size/);
+ assert.match(code,/loadRoute\(\)/);
+});
