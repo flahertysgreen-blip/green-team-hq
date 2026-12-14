@@ -834,3 +834,13 @@ test('worker offer acceptance prevents duplicate requests and stale offline acti
  assert.match(employee,/button\[data-job\],button\[data-accept\]/);
  assert.match(employee,/loadedRouteDate!==day/);
 });
+
+test('owner may withdraw pending offers with proposed pay but not approved or accepted work',()=>{
+ const guard=owner.match(/if\(removed\.some\(x=>([^\n]+)\)\)/)?.[1];
+ assert.ok(guard);
+ const blocked=vm.runInNewContext('(x)=>'+guard);
+ assert.equal(blocked({status:'Offered',agreed_pay:30,pay_approved:false}),false);
+ assert.equal(blocked({status:'Pending',agreed_pay:30,pay_approved:true}),true);
+ assert.equal(blocked({status:'Accepted',agreed_pay:30}),true);
+ assert.equal(blocked({status:'Offered',accepted_at:'2026-12-14'}),true);
+});
