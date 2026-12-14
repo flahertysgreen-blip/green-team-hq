@@ -1293,6 +1293,16 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       if(!output.textContent.includes('20 Example St')||output.textContent.includes('10 Example St'))throw new Error('Estimate isolation failed');
       [...byId('content').querySelectorAll('button')].find(b=>b.textContent==='Clear preview').click();
       if(byId('reviewOutput').textContent)throw new Error('Preview not cleared');
+      // Synthetic three-entry XLSX archive with the target sheet second and no customer data.
+      const workbook=Uint8Array.from(atob('UEsDBBQAAAAIAMM5jl0EPj9+pgAAABgBAAAPAAAAeGwvd29ya2Jvb2sueG1sjZA9DsIwDEavEuUApDAwRG0nFhYGbpA2LomaP9kpzfFpAVHExGbLT++zvrrIOeLYxTiy4l0gWRpuck5SCOoNeEW7mCAstyGiV3lZ8SYoIShNBiB7Jw5VdRRe2cDfDvzHEYfB9nCK/eQh5JcEwalsYyBjE/G2LvKZQZ+JBeWh4RcATQzhbmHmDKXVDcez3nPxS16hm6zLbH1ETw6+6MNKiy1CbF20D1BLAwQUAAAACADDOY5dzNn0W0MAAABbAAAAGgAAAHhsL19yZWxzL3dvcmtib29rLnhtbC5yZWxzswlKzUksyczPK87ILCi2s0HmKnim2CoVeaYYKSmEJBalp5bYKulX5OiX5xdlF2ekppYU64MpI72K3BwlfTsbfVSzAFBLAwQUAAAACADDOY5d5ANhnYgBAACxBQAAGAAAAHhsL3dvcmtzaGVldHMvc2hlZXQyLnhtbJWUy27CMBBFf8WKugWHILFAgFQehUqgVoUfsOIBLJI4GjsP/r4OC1oGB8EmUZxznRkfx6N6WGk8mSOAZXWaZGZYj4OjtfmQcxMfIRWmq3PI3Lu9xlRY94gHbnIEIS+xNOFRGA54KlQWTEb18DI6F1Y0D6ir5hYzHAfvvYDZcWAsXrhysnUfkEUCkklhYcSbseYaXyNTGpkVxuoU0AfPKPyNrnS0Z8aZkBLBGF9sflcWYKlibz0Lyq6Vsa5+keois77EB03szrl36iUFv1AdVCYSthZVxqaFlOfWdVrR8A+UCirXOOrCAsu0BW/zn3fN6wJJ7/yq8cZmRJJR2I864aAT9rwmKb6oRZonwGbo6tyB8a7ejKZ6UZ9tdHxiWy8/p/xGV16PlHsLu2Ho9UfJv01r2vfJ8rXFWVHcq4pCe1XbAp9y1X/NFcWfc0VT/aj30BXl21xRrt3VXd3GKndmgfsPSkC1PzOR56hLkXilta5S5JVGcTdzrg1IrzwKP5LHbw5R/u+MnvwCUEsBAhQDFAAAAAgAwzmOXQQ+P36mAAAAGAEAAA8AAAAAAAAAAAAAAIABAAAAAHhsL3dvcmtib29rLnhtbFBLAQIUAxQAAAAIAMM5jl3M2fRbQwAAAFsAAAAaAAAAAAAAAAAAAACAAdMAAAB4bC9fcmVscy93b3JrYm9vay54bWwucmVsc1BLAQIUAxQAAAAIAMM5jl3kA2GdiAEAALEFAAAYAAAAAAAAAAAAAACAAU4BAAB4bC93b3Jrc2hlZXRzL3NoZWV0Mi54bWxQSwUGAAAAAAMAAwDLAAAADAMAAAAA'),x=>x.charCodeAt(0));
+      const upload=new DataTransfer();upload.items.add(new File([workbook],'schedule.xlsx'));
+      const sheetInput=byId('reviewInput');sheetInput.files=upload.files;
+      sheetInput.dispatchEvent(new Event('change'));
+      for(let retry=0;retry<25&&!byId('reviewOutput').querySelector('button');retry++)await turn();
+      const preview=byId('reviewOutput');
+      if(!preview.textContent.includes('2 records')||!preview.textContent.includes('Schedule candidates (1)'))throw new Error('Spreadsheet preview '+preview.textContent.slice(0,130));
+      [...preview.querySelectorAll('button')].find(b=>b.textContent.includes('Estimates')).click();
+      if(!preview.textContent.includes('Original: 2032-06-02')||!preview.textContent.includes('Proposed date change'))throw new Error('Moved estimate not preserved');
      }
      if(name==='Assignments'){
       [...byId('content').querySelectorAll('button')].find(b=>b.textContent==='Add crew member').click();
@@ -1432,4 +1442,21 @@ test('live crew picker disambiguates matching worker names and passes names thro
  for(const method of ['assignmentApprove','assignmentPay','assignmentRemove']){
   assert.ok(owner.includes(method+"('${safe(j.id)}',this.dataset.worker"));
  }
+});
+
+test('combined review keeps estimates out of scheduling and protects unresolved relative dates',()=>{
+ const c=fileReviewContext();
+ const rows=c.parseReviewCsv('source,customer,address,service,date,amount,review\n'+
+ 'a,Example,100 Mock St,Mow,2026-12-13,$0.00,Relative date Today assumed Dec 13; verify\n'+
+ 'b,Example,150 Mock St,Trim,2026-12-20,$125.00,Estimate: confirm whether scheduled work\n'+
+ 'c,Example,160 Mock St,Trim,2026-12-21,$40.00,');
+ const planned=c.reviewPlan(rows,c,c.today());
+ assert.deepEqual(Array.from(planned,r=>r.bucket),['hold','estimate','candidate']);
+ assert.match(planned[0].reasons.join(),/relative/);assert.equal(planned[2].lawn_buddy_customer_id,'');
+});
+test('workbook preview refuses an invalid ZIP and never evaluates formulas',async()=>{
+ const c=fileReviewContext();
+ await assert.rejects(c.scheduleArchive(new ArrayBuffer(32)),/Cannot read/);
+ assert.match(owner,/Save schedule formulas as values before review/);
+ assert.match(owner,/total>8000000/);
 });
