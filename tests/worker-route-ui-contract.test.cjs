@@ -941,7 +941,7 @@ test('invoice review loads beyond 1000 records and discards partial results on f
 });
 test('payroll hides totals on load failure and flags unassigned completed work',()=>{
  const panel={};
- const ctx=vm.createContext({$:()=>panel,assignmentReady:false,assignmentDemo:{},dbAssignments:[],dbContractors:[],
+ const ctx=vm.createContext({$:()=>panel,assignmentReady:false,crewActivityReady:false,assignmentDemo:{},dbAssignments:[],dbContractors:[],
   payrollPayday:()=> '2026-12-11',payrollPeriodForPayday:()=>({start:'2026-12-04',end:'2026-12-10'}),
   payrollJobDate:j=>j.scheduled_date,payrollDone:()=>true,payrollDateLabel:String,payrollCurrency:String,
   safe:String,propFor:j=>j,nameFor:()=> 'Test yard',jobs:[{id:'a',scheduled_date:'2026-12-09',service_type:'Mow'}]});
@@ -1028,4 +1028,17 @@ test('Thursday review separates locked unpaid assignments from editable offers',
  assert.match(notice,/lockedWorker.*25 awaiting approval.*Locked/);
  assert.match(notice,/pendingWorker.*Amount missing.*Review offer/);
  assert.doesNotMatch(notice,/paidWorker|otherWeek/);
+});
+
+test('Thursday close catches open worker reports without counting former crew or newer starts',()=>{
+ const ctx=vm.createContext({crewActivityReady:true,safe:String,nameFor:j=>j.id,propFor:j=>j,payrollDone:j=>j.done,
+  payrollJobDate:j=>j.finished_at,dbContractors:[],
+  jobs:['open','closed','former','restarted','later'].map(id=>({id,scheduled_date:'2026-12-18',done:id==='closed'})),
+  dbAssignments:['open','closed','restarted','later'].map(job_id=>({job_id,contractor_id:'worker',status:'Accepted'})),
+  crewActivity:['restarted','open','open','closed','former','restarted','later'].map((job_id,i)=>({job_id,contractor_id:'worker',event_type:i?'completed':'started',created_at:job_id==='later'?'2026-12-18':'2026-12-17'}))});
+ vm.runInContext(owner.slice(owner.indexOf('function payrollOpenReports('),owner.indexOf('function payReviewNotice(')),ctx);
+ const result=ctx.payrollOpenReports({start:'2026-12-11',end:'2026-12-17'});
+ assert.match(result,/1 open job/);
+ assert.equal(result.split('reported 2026-12-17').length,2);
+ assert.doesNotMatch(result,/former|closed|restarted|later/);
 });
