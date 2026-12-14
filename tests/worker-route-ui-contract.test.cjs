@@ -1303,6 +1303,13 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       if(!preview.textContent.includes('2 records')||!preview.textContent.includes('Schedule candidates (1)'))throw new Error('Spreadsheet preview '+preview.textContent.slice(0,130));
       [...preview.querySelectorAll('button')].find(b=>b.textContent.includes('Estimates')).click();
       if(!preview.textContent.includes('Original: 2032-06-02')||!preview.textContent.includes('Proposed date change'))throw new Error('Moved estimate not preserved');
+      [...preview.querySelectorAll('button')].find(b=>b.textContent==='View candidates on calendar').click();
+      const calendar=byId('content').textContent;
+      if(!calendar.includes('123 Mock St')||calendar.includes('321 Mock St')||!calendar.includes('1 preview'))throw new Error('Calendar preview did not isolate candidates');
+      if(rows.jobs.length!==1)throw new Error('Preview saved jobs');
+      [...byId('content').querySelectorAll('button')].find(b=>b.textContent==='Clear preview').click();
+      if(byId('content').textContent.includes('123 Mock St'))throw new Error('Calendar preview still visible');
+      byId('tabLaunch').click();
      }
      if(name==='Assignments'){
       [...byId('content').querySelectorAll('button')].find(b=>b.textContent==='Add crew member').click();
