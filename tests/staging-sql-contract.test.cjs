@@ -84,3 +84,12 @@ test('global daily route saves reject stale or duplicate job lists',()=>{
  assert.match(sql,/route changed; refresh before saving/i);
  assert.match(sql,/revoke all on function/i);
 });
+
+test('owner can withdraw a pending offer with proposed pay, but not accepted work',()=>{
+ const sql=fs.readFileSync(path.join(root,'sql/staging-withdraw-paid-pending-offers.sql'),'utf8');
+ assert.match(sql,/lower\(trim\(status\)\) in \('offered','pending'\)/i);
+ assert.match(sql,/accepted_at is null/i);
+ assert.doesNotMatch(sql,/agreed_pay is null/i);
+ assert.match(sql,/owner_accounts/i);
+ assert.match(sql,/revoke all on function/i);
+});
