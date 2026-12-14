@@ -1312,6 +1312,20 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       if(byId('content').textContent.includes('123 Mock St'))throw new Error('Calendar preview still visible');
       byId('tabLaunch').click();
      }
+     if(name==='Customers'){
+      byId('content').querySelector('button.primary').click();
+      const form=byId('modal').querySelector('form'),f=form.elements;
+      if(!byId('planAddress').disabled)throw new Error('Unexpected recurring default');
+      f.frequency.value='biweekly';f.frequency.dispatchEvent(new Event('change'));
+      f.next_service_date.value='2032-06-01';f.weekday.value='3';f.weekday.dispatchEvent(new Event('change'));
+      if(byId('planAddress').disabled||!byId('planPreview').textContent.includes('2032-06-02 · 2032-06-16 · 2032-06-30'))throw new Error('Biweekly dates');
+      f.frequency.value='weekly';f.frequency.dispatchEvent(new Event('change'));
+      if(!byId('planPreview').textContent.includes('2032-06-09'))throw new Error('Weekly dates');
+      closeModal();
+      [...byId('content').querySelectorAll('button')].find(b=>b.textContent==='Recurring service').click();
+      if(!byId('route_property').value||!byId('planPreview').textContent.includes('12 weeks'))throw new Error('Existing property schedule');
+      closeModal();
+     }
      if(name==='Assignments'){
       [...byId('content').querySelectorAll('button')].find(b=>b.textContent==='Add crew member').click();
       byId('crewProfileName').value="Pilot O'Brien";
