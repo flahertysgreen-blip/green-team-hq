@@ -150,7 +150,13 @@ document.addEventListener('visibilitychange',()=>{
 // connectivity returns, but never interrupt an activity write in progress.
 let refreshAfterActivity=false;
 window.addEventListener('offline',()=>{
- if(employee)status('Connection lost. Your route may be outdated; do not record work until you reconnect.',true);
+ if(!employee)return;
+ // Treat the displayed route as unverified until a successful reconnect reload.
+ loadedRouteDate=null;
+ $('printRoute').disabled=true;
+ $('routeUpdated').textContent='';
+ $('stops').querySelectorAll('button[data-job]').forEach(button=>button.disabled=true);
+ status('Connection lost. Your route may be outdated; do not record work until you reconnect.',true);
 });
 window.addEventListener('online',()=>{
  if(!employee)return;
