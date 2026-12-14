@@ -87,6 +87,8 @@ async function loadRoute(){
   if(j.route_stop_order!=null&&Number.isFinite(Number(j.route_stop_order)))return [1,Number(j.route_stop_order)];
   return [2,0];
  };
+ // Canceled stops remain visible for awareness but cannot be marked started/completed.
+ for(const j of jobs)if(['cancelled','canceled'].includes(String(j.status||'').toLowerCase()))actionable.delete(j.id);
  const orderedJobs=[...(jobs||[])].sort((a,b)=>{
   const ar=rank(a),br=rank(b);
   return ar[0]-br[0]||ar[1]-br[1]||String(a.id).localeCompare(String(b.id));
