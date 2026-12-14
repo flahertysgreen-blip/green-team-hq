@@ -45,3 +45,19 @@ test('staging SQL is not a production data copy',()=>{
     assert.match(sql,/\bcommit;/i);
   }
 });
+
+test('accepted or assigned crew pay is locked in the database RPC',()=>{
+  const sql=fs.readFileSync(path.join(root,'sql/staging-owner-pay-accepted-lock.sql'),'utf8');
+  assert.match(sql,/lower\(trim\(a\.status\)\) not in \('accepted','assigned'\)/i);
+  assert.match(sql,/a\.accepted_at is null/i);
+  assert.match(sql,/a\.agreed_pay is not distinct from p_expected_pay/i);
+  assert.match(sql,/owner_accounts/i);
+  assert.match(sql,/revoke all on function/i);
+});
+test('owner membership and dangerous table privileges are restricted',()=>{
+  const lock=fs.readFileSync(path.join(root,'sql/staging-lock-owner-accounts-privileges.sql'),'utf8');
+  const grants=fs.readFileSync(path.join(root,'sql/staging-revoke-broad-table-privileges.sql'),'utf8');
+  assert.match(lock,/grant select on public\.owner_accounts to authenticated/i);
+  assert.match(lock,/revoke all on public\.owner_accounts/i);
+  assert.match(grants,/revoke truncate,references,trigger/i);
+});
