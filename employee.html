@@ -72,9 +72,9 @@ async function loadRoute(){
  const {data:assignments,error:aError}=assignmentResult;
  if(request!==routeRequest||employee?.id!==workerId||$('date').value!==date)return;
  if(aError)return status('Could not load assignments: '+aError.message,true);
- const visibleAssignments=(assignments||[]).filter(a=>a.job_id&&['offered','assigned','accepted'].includes(String(a.status||'').toLowerCase()));
+ const visibleAssignments=(assignments||[]).filter(a=>a.job_id&&['offered','assigned','accepted'].includes(String(a.status||'').trim().toLowerCase()));
  const ids=[...new Set(visibleAssignments.map(a=>a.job_id))];
- const actionable=new Set(visibleAssignments.filter(a=>['assigned','accepted'].includes(String(a.status).toLowerCase())).map(a=>a.job_id));
+ const actionable=new Set(visibleAssignments.filter(a=>['assigned','accepted'].includes(String(a.status).trim().toLowerCase())).map(a=>a.job_id));
  if(!ids.length){$('stops').textContent='No assigned jobs for this date.';$('routeSummary').textContent='0 stops';loadedRouteDate=date;$('printedDate').textContent='· '+date;$('routeUpdated').textContent='Last refreshed: '+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});return status('Route loaded.')}
  // Split large historical assignment lists into bounded ID queries. Never
  // allow an oversized IN clause or a truncated result to hide today's stops.
@@ -103,7 +103,7 @@ async function loadRoute(){
  // assignment over an offer so the worker sees the correct saved stop order.
  for(const a of visibleAssignments){
   const previous=assignmentByJob.get(a.job_id);
-  const priority=x=>({offered:0,assigned:1,accepted:2})[String(x?.status||'').toLowerCase()]??-1;
+  const priority=x=>({offered:0,assigned:1,accepted:2})[String(x?.status||'').trim().toLowerCase()]??-1;
   const hasOrder=x=>x?.route_stop_order!=null&&Number.isFinite(Number(x.route_stop_order));
   if(!previous||priority(a)>priority(previous)||(priority(a)===priority(previous)&&hasOrder(a)&&!hasOrder(previous)))assignmentByJob.set(a.job_id,a);
  }
@@ -114,7 +114,7 @@ async function loadRoute(){
   return [2,0];
  };
  // Canceled stops remain visible for awareness but cannot be marked started/completed.
- for(const j of jobs)if(['cancelled','canceled'].includes(String(j.status||'').toLowerCase()))actionable.delete(j.id);
+ for(const j of jobs)if(['cancelled','canceled'].includes(String(j.status||'').trim().toLowerCase()))actionable.delete(j.id);
  const orderedJobs=[...(jobs||[])].sort((a,b)=>{
   const ar=rank(a),br=rank(b);
   return ar[0]-br[0]||ar[1]-br[1]||String(a.id).localeCompare(String(b.id));
@@ -135,14 +135,16 @@ async function loadRoute(){
    if((page.data||[]).length<500)break;
   }
  }
- const counts={notStarted:0,started:0,completed:0,offers:0,cancelled:0};for(const j of orderedJobs){if(['cancelled','canceled'].includes(String(j.status||'').toLowerCase())){counts.cancelled++;continue}if(!actionable.has(j.id)){counts.offers++;continue}const state=latest.get(j.id);if(state==='completed')counts.completed++;else if(state==='started')counts.started++;else counts.notStarted++} $('routeSummary').textContent=(jobs||[]).length+' stops · '+counts.completed+' completed · '+counts.started+' started · '+counts.notStarted+' not started'+(counts.offers?' · '+counts.offers+' offered':'')+(counts.cancelled?' · '+counts.cancelled+' cancelled':'');
- $('stops').innerHTML=orderedJobs.map((j,i)=>{const p=byId.get(j.property_id)||{},address=[p.address,p.city,p.state,p.zip_code].filter(Boolean).join(', ');const map='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address);return '<article class="stop"><h3>'+(i+1)+'. '+esc(j.service_type)+'</h3>'+(assignmentByJob.get(j.id)?.route_stop_order!=null?'<small class="muted">My saved stop order: '+esc(assignmentByJob.get(j.id).route_stop_order)+'</small>':j.route_stop_order!=null?'<small class="muted">Shared stop order: '+esc(j.route_stop_order)+'</small>':'<small class="muted">Stop order not yet set by owner</small>')+'<strong>'+esc(p.property_name||address||'Address unavailable')+'</strong><small class="muted">'+esc(address)+'</small><p>'+esc(j.description||'')+'</p><small>Status: '+esc(j.status||'Scheduled')+' · Your update: '+esc(latest.get(j.id)||'Not started')+'</small>'+(actionable.has(j.id)?(latest.get(j.id)==='completed'?'<p><strong>✓ You marked this job completed.</strong></p>':latest.get(j.id)==='started'?'<p><button data-job="'+esc(j.id)+'" data-event="completed">Mark completed</button></p>':'<p><button class="secondary" data-job="'+esc(j.id)+'" data-event="started">Mark started</button> <button data-job="'+esc(j.id)+'" data-event="completed">Mark completed</button></p>'):(['cancelled','canceled'].includes(String(j.status||'').toLowerCase())?'<small class="muted">Canceled · Work activity is disabled for this stop.</small>':'<p><button class="secondary" data-accept="'+esc(assignmentByJob.get(j.id)?.id||'')+'">Accept this job</button></p>'))+(address?'<p><a href="'+map+'" target="_blank" rel="noopener noreferrer">Navigate to stop ↗</a></p>':'')+'</article>'}).join('')||'<p>No assigned jobs for this date.</p>';
+ const ownerClosed=new Set(orderedJobs.filter(j=>String(j.status||'').trim().toLowerCase()==='completed').map(j=>j.id));
+ for(const id of ownerClosed)actionable.delete(id);
+ const counts={notStarted:0,started:0,completed:0,offers:0,cancelled:0};for(const j of orderedJobs){if(ownerClosed.has(j.id))continue;if(['cancelled','canceled'].includes(String(j.status||'').trim().toLowerCase())){counts.cancelled++;continue}if(!actionable.has(j.id)){counts.offers++;continue}const state=latest.get(j.id);if(state==='completed')counts.completed++;else if(state==='started')counts.started++;else counts.notStarted++} $('routeSummary').textContent=(jobs||[]).length+' stops · '+counts.completed+' completed · '+counts.started+' started · '+counts.notStarted+' not started'+(counts.offers?' · '+counts.offers+' offered':'')+(counts.cancelled?' · '+counts.cancelled+' cancelled':'');
+ $('stops').innerHTML=orderedJobs.map((j,i)=>{const p=byId.get(j.property_id)||{},address=[p.address,p.city,p.state,p.zip_code].filter(Boolean).join(', ');const map='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address);return '<article class="stop"><h3>'+(i+1)+'. '+esc(j.service_type)+'</h3>'+(assignmentByJob.get(j.id)?.route_stop_order!=null?'<small class="muted">My saved stop order: '+esc(assignmentByJob.get(j.id).route_stop_order)+'</small>':j.route_stop_order!=null?'<small class="muted">Shared stop order: '+esc(j.route_stop_order)+'</small>':'<small class="muted">Stop order not yet set by owner</small>')+'<strong>'+esc(p.property_name||address||'Address unavailable')+'</strong><small class="muted">'+esc(address)+'</small><p>'+esc(j.description||'')+'</p><small>Status: '+esc(j.status||'Scheduled')+' · Your update: '+esc(latest.get(j.id)||'Not started')+'</small>'+(ownerClosed.has(j.id)?'<p><strong>Completed by owner · No further action needed.</strong></p>':actionable.has(j.id)?(latest.get(j.id)==='completed'?'<p><strong>✓ You marked this job completed.</strong></p>':latest.get(j.id)==='started'?'<p><button data-job="'+esc(j.id)+'" data-event="completed">Mark completed</button></p>':'<p><button class="secondary" data-job="'+esc(j.id)+'" data-event="started">Mark started</button> <button data-job="'+esc(j.id)+'" data-event="completed">Mark completed</button></p>'):(['cancelled','canceled'].includes(String(j.status||'').trim().toLowerCase())?'<small class="muted">Canceled · Work activity is disabled for this stop.</small>':'<p><button class="secondary" data-accept="'+esc(assignmentByJob.get(j.id)?.id||'')+'">Accept this job</button></p>'))+(address?'<p><a href="'+map+'" target="_blank" rel="noopener noreferrer">Navigate to stop ↗</a></p>':'')+'</article>'}).join('')||'<p>No assigned jobs for this date.</p>';
  const assignedCount=orderedJobs.filter(j=>actionable.has(j.id)).length;
  const completedCount=orderedJobs.filter(j=>actionable.has(j.id)&&latest.get(j.id)==='completed').length;
- const canceledCount=orderedJobs.filter(j=>['cancelled','canceled'].includes(String(j.status||'').toLowerCase())).length;
- const offeredCount=orderedJobs.length-assignedCount-canceledCount;
+ const canceledCount=orderedJobs.filter(j=>['cancelled','canceled'].includes(String(j.status||'').trim().toLowerCase())).length;
+ const offeredCount=orderedJobs.length-assignedCount-canceledCount-ownerClosed.size;
  const remainingCount=Math.max(0,assignedCount-completedCount);
- $('routeSummary').textContent=assignedCount+' assigned · '+completedCount+' completed · '+remainingCount+' remaining'+(offeredCount?' · '+offeredCount+' offered':'')+(canceledCount?' · '+canceledCount+' canceled':'');
+ $('routeSummary').textContent=assignedCount+' assigned · '+completedCount+' completed · '+remainingCount+' remaining'+(offeredCount?' · '+offeredCount+' offered':'')+(canceledCount?' · '+canceledCount+' canceled':'')+(ownerClosed.size?' · '+ownerClosed.size+' closed by owner':'');
  loadedRouteDate=date;$('printedDate').textContent='· '+date;$('routeUpdated').textContent='Last refreshed: '+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});$('printRoute').disabled=!orderedJobs.length;
  status('Route loaded · '+orderedJobs.length+' stop(s).');
 }
@@ -190,16 +192,21 @@ $('stops').addEventListener('click',async e=>{
 });
 $('stops').addEventListener('click',async e=>{const b=e.target.closest('button[data-job][data-event]');if(!b||!employee)return;const jobId=b.dataset.job,eventType=b.dataset.event,workerId=employee.id,selectedDate=$('date').value,request=routeRequest;if(!['started','completed'].includes(eventType)||activityPending.has(jobId))return;if(!navigator.onLine)return status('You are offline. Reconnect and refresh your route before recording work.',true);if(loadedRouteDate!==selectedDate||!/^\d{4}-\d{2}-\d{2}$/.test(selectedDate))return status('Your selected route has changed. Refresh before recording work.',true);if(!confirm('Record '+eventType+' for this assigned job? This logs your work activity for the owner.'))return;activityPending.add(jobId);const buttons=[...$('stops').querySelectorAll('button[data-job]')].filter(x=>x.dataset.job===jobId);buttons.forEach(x=>x.disabled=true);try{const {data:prior,error:priorError}=await db.from('job_activity').select('event_type').eq('job_id',jobId).eq('contractor_id',workerId).order('created_at',{ascending:false}).order('id',{ascending:false}).limit(1);if(employee?.id!==workerId||$('date').value!==selectedDate||routeRequest!==request)return;if(priorError)return status('Could not verify previous activity: '+priorError.message,true);if(prior?.[0]?.event_type==='completed'||prior?.[0]?.event_type===eventType){await loadRoute();if(employee?.id!==workerId||$('date').value!==selectedDate)return;return status('This activity was already recorded. Your route has been refreshed.')}// Recheck the live assignment before writing: the owner may have
  // reassigned this stop after the route was displayed.
- const {data:currentAssignment,error:assignmentError}=await db.from('job_assignments').select('status').eq('contractor_id',workerId).eq('job_id',jobId).in('status',['assigned','accepted']).limit(1);
+ const {data:currentAssignment,error:assignmentError}=await db.from('job_assignments').select('status').eq('contractor_id',workerId).eq('job_id',jobId);
  if(employee?.id!==workerId||$('date').value!==selectedDate||routeRequest!==request)return;
  if(assignmentError)return status('Could not verify your assignment: '+assignmentError.message,true);
- if(!currentAssignment?.length){await loadRoute();if(employee?.id===workerId&&$('date').value===selectedDate)status('This stop is no longer assigned to you. Your route has been refreshed.',true);return}
+ if(!currentAssignment?.some(row=>['assigned','accepted'].includes(String(row.status||'').trim().toLowerCase()))){await loadRoute();if(employee?.id===workerId&&$('date').value===selectedDate)status('This stop is no longer assigned to you. Your route has been refreshed.',true);return}
  // An owner can reschedule a stop while the worker still has the old route open.
  const {data:scheduledJob,error:jobError}=await db.from('jobs').select('id,status').eq('id',jobId).eq('scheduled_date',selectedDate).limit(1);
  if(employee?.id!==workerId||$('date').value!==selectedDate||routeRequest!==request)return;
  if(jobError)return status('Could not verify the scheduled job: '+jobError.message,true);
  if(!scheduledJob?.length){await loadRoute();if(employee?.id===workerId&&$('date').value===selectedDate)status('This job was rescheduled or removed. Your route has been refreshed.',true);return}
- if(['cancelled','canceled'].includes(String(scheduledJob[0].status||'').toLowerCase())){await loadRoute();if(employee?.id===workerId&&$('date').value===selectedDate)status('This job has been canceled. Your route has been refreshed.',true);return}
+ if(['cancelled','canceled'].includes(String(scheduledJob[0].status||'').trim().toLowerCase())){await loadRoute();if(employee?.id===workerId&&$('date').value===selectedDate)status('This job has been canceled. Your route has been refreshed.',true);return}
+ if(String(scheduledJob[0].status||'').trim().toLowerCase()==='completed'){
+  await loadRoute();
+  if(employee?.id===workerId&&$('date').value===selectedDate)status('The owner has already completed this job. Route refreshed.');
+  return;
+ }
  // A connection drop or route refresh during validation invalidates this submission.
  if(!navigator.onLine||loadedRouteDate!==selectedDate||routeRequest!==request)return status('Your route needs to be refreshed before recording work. Reconnect and try again.',true);
  // Confirm that this job was actually displayed on the loaded route before recording activity.
