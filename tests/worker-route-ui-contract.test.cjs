@@ -820,3 +820,9 @@ test('owner startup initializes date and captures recovery URL before creating a
  assert.match(owner,/PASSWORD_RECOVERY/);
  assert.match(owner,/client\.auth\.updateUser\(\{password\}\)/);
 });
+
+test('employee captures recovery URL before creating auth client',()=>{
+ assert.ok(employee.indexOf('const initialRecoveryLink=')>=0 && employee.indexOf('const initialRecoveryLink=')<employee.indexOf('const db=window.supabase'));
+ assert.match(employee,/let recoveryMode=initialRecoveryLink/);
+ assert.match(employee,/This reset link is expired or invalid/);
+});
