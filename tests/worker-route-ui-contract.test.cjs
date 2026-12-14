@@ -425,3 +425,15 @@ test('employee verifies job still belongs to selected date before logging work',
  assert.ok(code.indexOf('if(jobError)',scheduled)<insert);
  assert.ok(code.indexOf('if(!scheduledJob?.length)',scheduled)<insert);
 });
+
+test('invalid route date clears stale stops and disables print before returning',()=>{
+ const begin=employee.indexOf('async function loadRoute(){');
+ const end=employee.indexOf('async function readWorkerAssignments(',begin);
+ const code=employee.slice(begin,end);
+ assert.ok(begin>=0&&end>begin);
+ const clear=code.indexOf("$('stops').textContent=''");
+ const validation=code.indexOf("return status('Choose a valid date.',true)");
+ assert.ok(clear>=0&&validation>clear);
+ assert.ok(code.indexOf("$('printRoute').disabled=true")<validation);
+ assert.ok(code.indexOf('loadedRouteDate=null')<validation);
+});
