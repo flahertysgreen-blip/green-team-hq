@@ -379,3 +379,12 @@ test('employee activity save ignores late responses after route switch',()=>{
  assert.ok(code.indexOf(guard,insert)>insert);
  assert.match(code,/catch\(err\)\{if\(employee\?\.id===workerId&&\$\('date'\)\.value===selectedDate&&routeRequest===request\)status/);
 });
+
+test('employee activity confirmations verify route identity after refresh',()=>{
+ const begin=employee.indexOf("$('stops').addEventListener('click',async e=>");
+ const end=employee.indexOf("\n$('printRoute').addEventListener",begin);
+ const code=employee.slice(begin,end);
+ const guard="await loadRoute();if(employee?.id!==workerId||$('date').value!==selectedDate)return;";
+ assert.equal(code.split(guard).length-1,3);
+ assert.match(code,/status\('Saved '\+eventType\+' activity for your job\.'\)/);
+});
