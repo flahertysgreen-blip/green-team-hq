@@ -577,11 +577,11 @@ async function assignmentSave(id){
     return;
   }
   const removed=(prior||[]).filter(x=>!wanted.some(y=>y.contractor_id===x.contractor_id));
-  if(removed.some(x=>x.accepted_at||['accepted','assigned'].includes(String(x.status||'').toLowerCase())||x.pay_approved||x.agreed_pay!=null)){
-    if(note)note.textContent='Removal blocked: assigned, accepted or paid work requires individual review. Refresh before changing crew.';
+  if(removed.some(x=>x.accepted_at||!['offered','pending'].includes(String(x.status||'').trim().toLowerCase())||x.pay_approved)){
+    if(note)note.textContent='Removal blocked: accepted, assigned, approved-pay or non-pending work requires individual review. Refresh before changing crew.';
     return;
   }
-  if(removed.length&&!confirm('Remove '+removed.length+' unaccepted, unpaid crew offer(s) from this job?')){if(note)note.textContent='No changes saved.';return}
+  if(removed.length&&!confirm('Remove '+removed.length+' unaccepted crew offer(s) from this job? Any unapproved proposed pay for these offers will be discarded.')){if(note)note.textContent='No changes saved.';return}
   const changes=wanted.filter(row=>{
     const old=(prior||[]).find(x=>x.contractor_id===row.contractor_id);
     return !old||Number(old.agreed_pay??-1)!==Number(row.agreed_pay??-1)||!!old.pay_approved!==row.pay_approved;
