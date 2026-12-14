@@ -722,3 +722,12 @@ test('owner crew progress includes active assignments with no activity as not st
  assert.match(summary,/else counts\.notStarted\+\+/);
  assert.match(owner,/info\.counts\.notStarted\}\<\/b\> not started/);
 });
+
+
+test('owner crew summary applies employee filter to active assignment totals',()=>{
+ const start=owner.indexOf('function crewActivitySummary(){');
+ const end=owner.indexOf('function crewExportActivityCsv()',start);
+ const summary=owner.slice(start,end);
+ assert.match(summary,/const active=new Set\(dbAssignments\.filter\(a=>ids\.has\(a\.job_id\)/);
+ assert.match(summary,/&&\(!crewFilterName\|\|dbContractors\.find\(c=>c\.id===a\.contractor_id\)\?\.name===crewFilterName\)\)\.map\(a=>a\.job_id\+'\|'\+a\.contractor_id\)/);
+});
