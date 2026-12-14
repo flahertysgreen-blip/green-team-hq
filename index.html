@@ -471,7 +471,20 @@ async function loadRealAssignments(){
   }
   if(a.error){show('Assignments could not be loaded: '+a.error.message,true);return false}
   workerRouteSchemaReady=!!a.data.length&&Object.prototype.hasOwnProperty.call(a.data[0],'route_stop_order');
-  const pay=await client.rpc('green_team_owner_assignment_pay');if(pay.error){show('Owner assignment pay could not be loaded: '+pay.error.message,true);return false}const payById=new Map((pay.data||[]).map(p=>[p.id,p]));dbContractors=c.data||[];dbAssignments=(a.data||[]).map(row=>({...row,agreed_pay:payById.get(row.id)?.agreed_pay??null,pay_approved:!!payById.get(row.id)?.pay_approved}));
+  // RPC result sets have the same API row cap as tables. Load owner-only
+  // pay metadata in stable pages, and reject incomplete joins.
+  const payRows=[];
+  for(let offset=0;;offset+=500){
+    const page=await client.rpc('green_team_owner_assignment_pay').order('id',{ascending:true}).range(offset,offset+499);
+    if(page.error){show('Owner assignment pay could not be loaded: '+page.error.message,true);return false}
+    payRows.push(...(page.data||[]));
+    if((page.data||[]).length<500)break;
+  }
+  const payById=new Map(payRows.map(p=>[p.id,p]));
+  if(a.data.some(row=>!payById.has(row.id))){
+    show('Owner assignment pay is incomplete. Refresh before scheduling or approving pay.',true);
+    return false;
+  }dbContractors=c.data||[];dbAssignments=(a.data||[]).map(row=>({...row,agreed_pay:payById.get(row.id)?.agreed_pay??null,pay_approved:!!payById.get(row.id)?.pay_approved}));
   // Only show server-saved assignments. The old browser-only sandbox is never uploaded automatically.
   assignmentDemo={};
   for(const row of dbAssignments){
