@@ -304,3 +304,12 @@ test('employee status history loads all pages and keeps newest event per job',()
  assert.match(code,/if\(!latest\.has\(a\.job_id\)\)latest\.set\(a\.job_id,a\.event_type\)/);
  assert.match(code,/if\(page\.error\)return status\('Could not load job activity:/);
 });
+
+test('employee cancels stale assignment pagination after date or identity change',()=>{
+ const begin=employee.indexOf('async function readWorkerAssignments(');
+ const end=employee.indexOf('\n let assignmentResult=',begin);
+ const code=employee.slice(begin,end);
+ assert.ok(begin>=0&&end>begin);
+ assert.match(code,/if\(request!==routeRequest\|\|employee\?\.id!==workerId\)return \{data:\[\],stale:true,error:null\}/);
+ assert.ok(employee.includes('if(assignmentResult.stale)return;'));
+});
