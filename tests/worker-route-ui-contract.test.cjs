@@ -588,7 +588,7 @@ test('offline event invalidates displayed route and disables work and printing',
  const offline=employee.slice(start,end);
  assert.match(offline,/loadedRouteDate=null/);
  assert.match(offline,/\$\('printRoute'\)\.disabled=true/);
- assert.match(offline,/querySelectorAll\('button\[data-job\]'\)/);
+ assert.match(offline,/querySelectorAll\('button\[data-job\],button\[data-accept\]'\)/);
  assert.match(offline,/button\.disabled=true/);
  assert.match(offline,/Connection lost\. Your route may be outdated/);
 });
