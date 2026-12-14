@@ -1372,6 +1372,25 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       const text=byId('content').textContent;
       if(!text.includes('Pilot Worker')||!text.includes('$27.50'))throw new Error('Wrong Thursday total');
      }
+     if(name==='Billing'){
+      const original=client.rpc,quotes=[];
+      client.rpc=async(key,{action,args})=>{
+       if(key!=='hq_estimate_owner')throw Error('Wrong estimate RPC');
+       if(action==='list')return {data:quotes};
+       if(action==='save'){
+        if(args.property_id!=='p'||args.cents!==12345)throw Error('Draft values');
+        quotes.push({...args,id:'quote',revision:1,customer:'Pilot Customer',status:'Draft'});
+        return {data:quotes[0]};
+       }
+       throw Error('Unexpected estimate action');
+      };
+      await openEstimates();draftEstimate();
+      const form=byId('modal').querySelector('form');
+      form.elements.property_id.value='p';form.elements.amount.value='123.45';form.elements.scope.value='Mulch <test>';
+      form.requestSubmit();await turn();
+      if(!byId('modal').textContent.includes('$123.45')||!byId('modal').textContent.includes('Mulch <test>'))throw Error('Estimate draft');
+      closeModal();client.rpc=original;
+     }
      if(name==='Billing'&&(!view.includes('$67.25')||!view.includes('Pilot address')))throw new Error('Missing visit');
     }
     byId('logout').click();await turn();
@@ -1524,4 +1543,26 @@ test('review respects the Thursday close, year rollover and unconfirmed dates',(
  assert.deepEqual(c.reviewWindow(rows,'undated'),rows.slice(4));
  assert.equal(c.reviewThursday('2027-01-01'),'2027-01-07');
  assert.equal(c.reviewWindow(rows,'day:2026-12-30').length,0);
+});
+
+test('Customer review shows the quoted amount and submits a confirmed decision only',async()=>{
+ const html=fs.readFileSync(path.join(root,'estimate.html'),'utf8');
+ const [script]=inlineScripts(html);
+ const fields={details:{},address:{},scope:{},total:{},result:{}},requests=[];
+ let confirmed=false;
+ const form={querySelector:()=>({value:'Test Customer'})};
+ const fixture={location:{hash:'#'+'a'.repeat(64)},document:{querySelector:()=>form,getElementById:id=>fields[id]},
+  confirm:()=>confirmed,fetch:async(url,opts)=>{
+   assert.ok(url.endsWith('/rpc/hq_estimate_review'));
+   const body=JSON.parse(opts.body);requests.push(body);
+   return {ok:true,json:async()=>({status:body.decision||'Pending',cents:12345,scope:'<b>Mulch</b>',expires_at:'2032-01-01'})};
+  }};
+ vm.runInNewContext(script,fixture);await new Promise(setImmediate);
+ assert.match(fields.total.textContent,/\$123\.45/);
+ assert.equal(fields.scope.textContent,'<b>Mulch</b>');
+ const event={preventDefault(){},submitter:{value:'Approved'}};
+ form.onsubmit(event);assert.equal(requests.length,1);
+ confirmed=true;form.onsubmit(event);await new Promise(setImmediate);
+ assert.equal(requests.length,2);assert.equal(requests[1].signer_name,'Test Customer');
+ assert.equal(form.hidden,true);assert.match(fields.result.textContent,/Approved/);
 });
