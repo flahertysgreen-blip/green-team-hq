@@ -1281,6 +1281,11 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
      if(errors.length||!view||last===view)throw new Error('Tab '+name+' '+errors.join(' '));
      last=view;
      if(name==='Calendar'){
+      const create=byId('createEstimate');
+      if(!create.getClientRects().length||!create.textContent.includes('Create estimate'))throw Error('Missing estimate shortcut');
+      create.click();
+      if(!byId('modal').querySelector('form [name="amount"]'))throw Error('Estimate shortcut failed');
+      closeModal();
       const prior=jobs;
       jobs=[rows.jobs[0],...Array.from({length:5},(_,i)=>({...rows.jobs[0],id:'rain'+i,status:'Available'}))];
       month='2026-12';chosen='2026-12-01';renderCalendar();
@@ -1384,7 +1389,10 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
        }
        throw Error('Unexpected estimate action');
       };
-      await openEstimates();draftEstimate();
+      byId('viewEstimates').click();await turn();
+      if(!byId('modal').textContent.includes('No estimates yet'))throw Error('Estimate list shortcut');
+      closeModal();
+      [...byId('content').querySelectorAll('button')].find(b=>b.textContent.includes('Create estimate')).click();
       const form=byId('modal').querySelector('form');
       form.elements.property_id.value='p';form.elements.amount.value='123.45';form.elements.scope.value='Mulch <test>';
       form.requestSubmit();await turn();
