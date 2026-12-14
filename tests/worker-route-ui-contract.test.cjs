@@ -755,7 +755,8 @@ test('employee duplicate assignments prefer actionable stop order over offered h
  const end=employee.indexOf('const rank=j=>',start);
  const code=employee.slice(start,end);
  assert.match(code,/for\(const a of visibleAssignments\)/);
- assert.match(code,/\['assigned','accepted'\]\.includes/);
+ assert.match(code,/offered:0,assigned:1,accepted:2/);
  assert.match(code,/priority\(a\)>priority\(previous\)/);
+ assert.match(code,/priority\(a\)===priority\(previous\)&&hasOrder\(a\)&&!hasOrder\(previous\)/);
  assert.match(code,/assignmentByJob\.set\(a\.job_id,a\)/);
 });
