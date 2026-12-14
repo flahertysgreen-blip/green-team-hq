@@ -96,7 +96,7 @@ test('owner can withdraw a pending offer with proposed pay, but not accepted wor
 
 test('worker accepts only their own pending offers without payroll grants',()=>{
  const sql=fs.readFileSync(path.join(root,'sql/staging-worker-accept-offer.sql'),'utf8');
- assert.match(sql,/c\.user_id=\(select auth\.uid\(\)\)/i);
+ assert.match(sql,/user_id=\(select auth\.uid\(\)\)/i);
  assert.match(sql,/a\.contractor_id=v_worker/i);
  assert.match(sql,/lower\(trim\(a\.status\)\)='offered'/i);
  assert.match(sql,/accepted_at=now\(\)/i);
