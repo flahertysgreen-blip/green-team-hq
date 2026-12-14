@@ -748,3 +748,14 @@ test('employee activity queries break timestamp ties by descending activity id',
  assert.match(employee,/select\('id,job_id,event_type,created_at'\).*?order\('created_at',\{ascending:false\}\)\.order\('id',\{ascending:false\}\)/);
  assert.match(employee,/select\('event_type'\).*?order\('created_at',\{ascending:false\}\)\.order\('id',\{ascending:false\}\)\.limit\(1\)/);
 });
+
+
+test('employee duplicate assignments prefer actionable stop order over offered history',()=>{
+ const start=employee.indexOf('const assignmentByJob=new Map();');
+ const end=employee.indexOf('const rank=j=>',start);
+ const code=employee.slice(start,end);
+ assert.match(code,/for\(const a of visibleAssignments\)/);
+ assert.match(code,/\['assigned','accepted'\]\.includes/);
+ assert.match(code,/priority\(a\)>priority\(previous\)/);
+ assert.match(code,/assignmentByJob\.set\(a\.job_id,a\)/);
+});
