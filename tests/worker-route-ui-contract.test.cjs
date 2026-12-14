@@ -1295,10 +1295,11 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       if(byId('reviewOutput').textContent)throw new Error('Preview not cleared');
       // Synthetic three-entry XLSX archive with the target sheet second and no customer data.
       const workbook=Uint8Array.from(atob('UEsDBBQAAAAIAMM5jl0EPj9+pgAAABgBAAAPAAAAeGwvd29ya2Jvb2sueG1sjZA9DsIwDEavEuUApDAwRG0nFhYGbpA2LomaP9kpzfFpAVHExGbLT++zvrrIOeLYxTiy4l0gWRpuck5SCOoNeEW7mCAstyGiV3lZ8SYoIShNBiB7Jw5VdRRe2cDfDvzHEYfB9nCK/eQh5JcEwalsYyBjE/G2LvKZQZ+JBeWh4RcATQzhbmHmDKXVDcez3nPxS16hm6zLbH1ETw6+6MNKiy1CbF20D1BLAwQUAAAACADDOY5dzNn0W0MAAABbAAAAGgAAAHhsL19yZWxzL3dvcmtib29rLnhtbC5yZWxzswlKzUksyczPK87ILCi2s0HmKnim2CoVeaYYKSmEJBalp5bYKulX5OiX5xdlF2ekppYU64MpI72K3BwlfTsbfVSzAFBLAwQUAAAACADDOY5d5ANhnYgBAACxBQAAGAAAAHhsL3dvcmtzaGVldHMvc2hlZXQyLnhtbJWUy27CMBBFf8WKugWHILFAgFQehUqgVoUfsOIBLJI4GjsP/r4OC1oGB8EmUZxznRkfx6N6WGk8mSOAZXWaZGZYj4OjtfmQcxMfIRWmq3PI3Lu9xlRY94gHbnIEIS+xNOFRGA54KlQWTEb18DI6F1Y0D6ir5hYzHAfvvYDZcWAsXrhysnUfkEUCkklhYcSbseYaXyNTGpkVxuoU0AfPKPyNrnS0Z8aZkBLBGF9sflcWYKlibz0Lyq6Vsa5+keois77EB03szrl36iUFv1AdVCYSthZVxqaFlOfWdVrR8A+UCirXOOrCAsu0BW/zn3fN6wJJ7/yq8cZmRJJR2I864aAT9rwmKb6oRZonwGbo6tyB8a7ejKZ6UZ9tdHxiWy8/p/xGV16PlHsLu2Ho9UfJv01r2vfJ8rXFWVHcq4pCe1XbAp9y1X/NFcWfc0VT/aj30BXl21xRrt3VXd3GKndmgfsPSkC1PzOR56hLkXilta5S5JVGcTdzrg1IrzwKP5LHbw5R/u+MnvwCUEsBAhQDFAAAAAgAwzmOXQQ+P36mAAAAGAEAAA8AAAAAAAAAAAAAAIABAAAAAHhsL3dvcmtib29rLnhtbFBLAQIUAxQAAAAIAMM5jl3M2fRbQwAAAFsAAAAaAAAAAAAAAAAAAACAAdMAAAB4bC9fcmVscy93b3JrYm9vay54bWwucmVsc1BLAQIUAxQAAAAIAMM5jl3kA2GdiAEAALEFAAAYAAAAAAAAAAAAAACAAU4BAAB4bC93b3Jrc2hlZXRzL3NoZWV0Mi54bWxQSwUGAAAAAAMAAwDLAAAADAMAAAAA'),x=>x.charCodeAt(0));
+      // Chrome's virtual clock can exhaust timers before the operating system reads the File.
+      // Wait for actual parsing and rendering instead of polling with virtual time.
       const upload=new DataTransfer();upload.items.add(new File([workbook],'schedule.xlsx'));
       const sheetInput=byId('reviewInput');sheetInput.files=upload.files;
-      sheetInput.dispatchEvent(new Event('change'));
-      for(let retry=0;retry<25&&!byId('reviewOutput').querySelector('button');retry++)await turn();
+      await readReviewFile(sheetInput);
       const preview=byId('reviewOutput');
       if(!preview.textContent.includes('2 records')||!preview.textContent.includes('Schedule candidates (1)'))throw new Error('Spreadsheet preview '+preview.textContent.slice(0,130));
       [...preview.querySelectorAll('button')].find(b=>b.textContent.includes('Estimates')).click();
