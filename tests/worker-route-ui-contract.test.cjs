@@ -1226,3 +1226,72 @@ test('completed visits do not multiply a customer-wide price or silently drop vo
  assert.equal(review().visit.length,0);assert.equal(review().review.length,0);
  ctx.billingLoaded=false;ctx.pricingFor=()=>null;assert.equal(review().review.length,0);
 });
+
+test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals and sign-out',t=>{
+ const {execFileSync}=require('node:child_process');
+ const chrome=['/usr/bin/google-chrome','/opt/google/chrome/chrome','/usr/lib/chromium/chromium'].find(p=>fs.existsSync(p));
+ if(!chrome)return t.skip('Chrome unavailable');
+ const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'hq-dashboard-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'owner.html');
+ function dashboardFixture(){
+  const byId=id=>document.getElementById(id);
+  const errors=[];
+  window.addEventListener('error',e=>errors.push(e.message));
+  window.addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));
+  const rows={
+   customers:[{id:'c',name:'Pilot Customer'}],
+   properties:[{id:'p',customer_id:'c',address:'Pilot address',city:'Ocala',state:'FL',zip_code:'34471'}],
+   jobs:[{id:'j',property_id:'p',scheduled_date:'2026-12-17',service_type:'Pilot mowing',status:'Completed',finished_at:'2026-12-18T04:30:00Z'}],
+   contractors:[{id:'w',name:'Pilot Worker',user_id:'employee',active:true}],
+   job_assignments:[{id:'a',job_id:'j',contractor_id:'w',status:'Accepted',route_stop_order:1}],
+   green_team_owner_assignment_pay:[{id:'a',agreed_pay:27.50,pay_approved:true}],
+   service_pricing:[{id:'price',customer_id:'c',property_id:'p',price_period:'visit',customer_price:67.25,active:true}],
+   invoices:[],recurring_pay_rules:[],job_activity:[],recurring_services:[]
+  };
+  function read(table){
+   const q={select(){return q},order(){return q},eq(){return q},
+    maybeSingle(){return {data:table==='owner_accounts'?{user_id:'owner'}:null}},
+    range(start,end){if(!rows[table])throw new Error('Unexpected data source '+table);return {data:rows[table].slice(start,end+1)}}};
+   return q;
+  }
+  const client={from:read,rpc:read,auth:{
+   onAuthStateChange(fn){this.listener=fn},
+   async getSession(){return {data:{session:null}}},
+   async signInWithPassword(){return {data:{session:{user:{id:'owner',email:'owner@example.invalid'}}}}},
+   async signOut(){this.listener('SIGNED_OUT',null);return {}}
+  }};
+  window.supabase={createClient:()=>client};
+  document.addEventListener('DOMContentLoaded',async()=>{
+   const turn=()=>new Promise(resolve=>setTimeout(resolve,20));
+   try{
+    await turn();
+    byId('email').value='owner@example.invalid';byId('password').value='test-only';
+    byId('login').querySelector('form').requestSubmit();await turn();
+    if(!byId('workspace').getClientRects().length)throw new Error('Login failed '+byId('message').textContent);
+    let last='';
+    for(const name of ['Calendar','Launch','Customers','Recurring','Crew','Assignments','PayRules','Payroll','Billing']){
+     byId('tab'+name).click();await turn();
+     const view=byId('content').textContent;
+     if(errors.length||!view||last===view)throw new Error('Tab '+name+' '+errors.join(' '));
+     last=view;
+     if(name==='Payroll'){
+      const date=byId('content').querySelector('input[type="date"]');
+      date.value='2026-12-17';date.dispatchEvent(new Event('change'));
+      const text=byId('content').textContent;
+      if(!text.includes('Pilot Worker')||!text.includes('$27.50'))throw new Error('Wrong Thursday total');
+     }
+     if(name==='Billing'&&(!view.includes('$67.25')||!view.includes('Pilot address')))throw new Error('Missing visit');
+    }
+    byId('logout').click();await turn();
+    if(byId('workspace').getClientRects().length||byId('content').textContent||errors.length)throw new Error('Sign-out '+errors.join(' '));
+    document.body.textContent='RESULT verified';
+   }catch(err){document.body.textContent='RESULT '+err.message+' '+errors.join(' ')}
+  });
+ }
+ const fixture=owner.replace(/<script src="[^"]+"><\/script>/,()=>'<script>('+dashboardFixture.toString()+')()</script>');
+ assert.doesNotMatch(fixture,/<script src=/);
+ fs.writeFileSync(file,fixture);
+ const output=execFileSync(chrome,['--headless','--disable-background-networking','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile','--virtual-time-budget=2000','--dump-dom',require('node:url').pathToFileURL(file).href],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']});
+ assert.equal(output.match(/<body[^>]*>(RESULT [^<]*)/)?.[1],'RESULT verified');
+});
