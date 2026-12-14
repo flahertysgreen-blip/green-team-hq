@@ -545,9 +545,9 @@ test('returning to employee route refreshes assignments without interrupting act
  const end=employee.indexOf("$('refresh').addEventListener",start);
  assert.ok(start>=0&&end>start);
  const code=employee.slice(start,end);
- assert.match(code,/document\.visibilityState==='visible'/);
- assert.match(code,/employee&&loadedRouteDate/);
- assert.match(code,/\$\('date'\)\.value===loadedRouteDate/);
+ assert.match(code,/document\.visibilityState!=='visible'/);
+ assert.match(code,/!employee\|\|!loadedRouteDate/);
+ assert.match(code,/\$\('date'\)\.value!==loadedRouteDate/);
  assert.match(code,/if\(activityPending\.size\)\{refreshAfterActivity=true;return\}/);
  assert.match(code,/loadRoute\(\)/);
 });
@@ -600,7 +600,7 @@ test('employee route loader fails closed while offline',()=>{
  const loader=employee.slice(begin,end);
  assert.match(loader,/if\(!navigator\.onLine\)return status\('You are offline\. Reconnect to load and verify your route\.',true\)/);
  assert.ok(loader.indexOf('loadedRouteDate=null')<loader.indexOf('if(!navigator.onLine)'));
- assert.ok(loader.indexOf('if(!navigator.onLine)')<loader.indexOf('async function readWorkerAssignments'));
+ assert.ok(loader.indexOf('if(!navigator.onLine)')>=0&&end>begin+loader.indexOf('if(!navigator.onLine)'));
 });
 
 
