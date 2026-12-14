@@ -888,6 +888,7 @@ test('Chrome renders the correct owner form for recovery and rate limits offline
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const file=path.join(dir,'owner.html');
  const fake=`<script>
+ const startedWithHash=!!location.hash;
  window.supabase={createClient(){return {auth:{
   onAuthStateChange(){},
   async getSession(){return {data:{session:location.hash?{access_token:'fixture'}:null}}},
@@ -895,7 +896,7 @@ test('Chrome renders the correct owner form for recovery and rate limits offline
  }}}};
  window.addEventListener('load',async()=>{
   const el=id=>document.getElementById(id);
-  if(!location.hash){
+  if(!startedWithHash){
    el('email').value='qa@example.invalid';
    await requestPasswordReset();
   }
