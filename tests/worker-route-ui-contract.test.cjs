@@ -677,3 +677,14 @@ test('superseded owner refresh cannot render or announce stale success',()=>{
  assert.ok(code.indexOf('if(refresh!==crewActivityRequest)return')<code.indexOf('renderCrew()'));
  assert.ok(code.indexOf('if(refresh!==crewActivityRequest)return')<code.indexOf("show('Crew activity refreshed.')"));
 });
+
+
+test('owner activity loading handles thrown network failures without retaining stale progress',()=>{
+ const start=owner.indexOf('async function loadCrewActivity(){');
+ const end=owner.indexOf('async function crewRefreshActivity()',start);
+ const code=owner.slice(start,end);
+ assert.match(code,/try\{/);
+ assert.match(code,/catch\(err\)\{/);
+ assert.match(code,/if\(request!==crewActivityRequest\)return;\s*crewActivity=\[\];show\('Crew activity could not be loaded:/);
+ assert.match(code,/err\?\.message\|\|'Network error'/);
+});
