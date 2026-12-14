@@ -437,3 +437,15 @@ test('invalid route date clears stale stops and disables print before returning'
  assert.ok(code.indexOf("$('printRoute').disabled=true")<validation);
  assert.ok(code.indexOf('loadedRouteDate=null')<validation);
 });
+
+test('empty employee route records selected date but keeps printing disabled',()=>{
+ const begin=employee.indexOf('if(!ids.length){');
+ const end=employee.indexOf('\n // Split large historical',begin);
+ const code=employee.slice(begin,end);
+ assert.ok(begin>=0&&end>begin);
+ assert.match(code,/loadedRouteDate=date/);
+ assert.match(code,/\$\('printedDate'\)\.textContent='· '\+date/);
+ const routeStart=employee.indexOf('async function loadRoute(){');
+ assert.ok(employee.slice(routeStart,begin).includes("$('printRoute').disabled=true"));
+ assert.ok(!code.includes("$('printRoute').disabled=false"));
+});
