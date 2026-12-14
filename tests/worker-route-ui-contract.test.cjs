@@ -1389,6 +1389,13 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       form.elements.property_id.value='p';form.elements.amount.value='123.45';form.elements.scope.value='Mulch <test>';
       form.requestSubmit();await turn();
       if(!byId('modal').textContent.includes('$123.45')||!byId('modal').textContent.includes('Mulch <test>'))throw Error('Estimate draft');
+      if(byId('modal').querySelector('[data-act="schedule"]'))throw Error('Draft is schedulable');
+      quotes[0].status='Approved';await openEstimates();
+      byId('modal').querySelector('[data-act="schedule"]').click();
+      const booking=byId('modal').querySelector('form');
+      if(booking.elements.instructions.value||booking.elements.service.value)throw Error('Estimate terms copied to job');
+      quotes[0].job_id='j';await openEstimates();
+      if(byId('modal').querySelector('[data-act="schedule"]')||!byId('modal').querySelector('[data-act="view"]'))throw Error('Duplicate booking control');
       closeModal();client.rpc=original;
      }
      if(name==='Billing'&&(!view.includes('$67.25')||!view.includes('Pilot address')))throw new Error('Missing visit');
@@ -1565,4 +1572,14 @@ test('Customer review shows the quoted amount and submits a confirmed decision o
  confirmed=true;form.onsubmit(event);await new Promise(setImmediate);
  assert.equal(requests.length,2);assert.equal(requests[1].signer_name,'Test Customer');
  assert.equal(form.hidden,true);assert.match(fields.result.textContent,/Approved/);
+});
+
+test('Completed estimate jobs require price review even with routine visit pricing',()=>{
+ const code=owner.slice(owner.indexOf('function billingVisitReview()'),owner.indexOf('function billingVisitReviewPanel('));
+ const result=vm.runInNewContext(code+';billingVisitReview()',{
+  billingLoaded:true,pricingReady:true,properties:[{id:'p',customer_id:'c'}],billingInvoices:[],
+  jobs:[{id:'test',property_id:'p',from_estimate:true}],payrollDone:()=>true,
+  pricingFor:()=>({price_period:'visit',customer_price:50})
+ });
+ assert.equal(result.visit.length,0);assert.match(result.review[0].reason,/Approved estimate/);
 });
