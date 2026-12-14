@@ -2,9 +2,11 @@
 
 **Status: NOT EXECUTED.** This sheet is for recording evidence, not a claim of successful testing.
 
+> **Backend isolation blocker (verified 2026-12-13):** Vercel has a READY preview for commit `670995f3d701d4f3005ff840532b339fb49c0622`, but both `index.html` and `employee.html` currently hardcode the same Supabase project reference. Preview deployment status does **not** establish database isolation. Do not create pilot users, jobs, assignments, invoices, or activity rows until a dedicated staging backend is configured and verified. Never copy production credentials or real customer records into staging.
+
 ## Before starting
 
-- [ ] Confirm the exact staging URL, Supabase project, and deployment commit SHA.
+- [ ] Confirm the exact staging URL, **dedicated staging Supabase project**, and deployment commit SHA; verify the owner and employee clients both use that staging project.
 - [ ] Confirm staging uses separate test accounts and test-only properties/jobs; never enter live customer or payment information.
 - [ ] Confirm the staging workflow and worker-route SQL contract checks passed for the deployment SHA.
 - [ ] Prepare one owner account and two distinct employee accounts, each in a separate browser session.
@@ -43,7 +45,7 @@ Use [employee-owner-acceptance-tests.md](employee-owner-acceptance-tests.md) for
 
 | Gate | Required evidence | Status |
 | --- | --- | --- |
-| Candidate revision | Deployed staging URL and full Git commit SHA | Missing |
+| Candidate revision | READY preview URL and full Git commit SHA | Preview found; backend isolation blocked |
 | Automated checks | Successful staging and SQL checks on that exact SHA | Missing |
 | Account isolation | E01 and E14 screenshots and authenticated API responses | Not run |
 | Assignment safety | E02–E04, E07–E08, E13 results and activity row comparison | Not run |
