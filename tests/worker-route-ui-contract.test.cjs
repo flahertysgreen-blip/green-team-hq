@@ -569,3 +569,14 @@ test('deferred refresh runs after pending activity completes',()=>{
  assert.match(employee,/if\(activityPending\.size\)\{refreshAfterActivity=true;return\}/);
  assert.match(employee,/if\(refreshAfterActivity&&!activityPending\.size\)\{refreshAfterActivity=false;if\(employee&&navigator\.onLine\)loadRoute\(\)\}/);
 });
+
+
+test('employee cannot begin a work activity while offline',()=>{
+ const start=employee.indexOf("$('stops').addEventListener('click',async e=>");
+ const end=employee.indexOf("$('printRoute').addEventListener",start);
+ const activity=employee.slice(start,end);
+ const guard=activity.indexOf("if(!navigator.onLine)return status('You are offline. Reconnect and refresh your route before recording work.',true)");
+ const confirmation=activity.indexOf("if(!confirm('Record '");
+ const insertion=activity.indexOf("db.from('job_activity').insert(");
+ assert.ok(guard>=0&&confirmation>guard&&insertion>confirmation);
+});
