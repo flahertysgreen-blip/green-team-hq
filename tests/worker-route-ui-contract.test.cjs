@@ -280,8 +280,8 @@ test('employee portal paginates worker assignments without dropping older routes
  assert.match(code,/for\(let offset=0;;offset\+=500\)/);
  assert.match(code,/\.eq\('contractor_id',workerId\)\.order\('id',\{ascending:true\}\)\.range\(offset,offset\+499\)/);
  assert.match(code,/if\(page\.error\)return \{data:\[\],error:page\.error\}/);
- assert.match(employee,/readWorkerAssignments\('job_id,status,route_stop_order'\)/);
- assert.match(employee,/readWorkerAssignments\('job_id,status'\)/);
+ assert.match(employee,/readWorkerAssignments\('id,job_id,status,route_stop_order'\)/);
+ assert.match(employee,/readWorkerAssignments\('id,job_id,status'\)/);
 });
 
 test('employee route batches historical job IDs and property addresses safely',()=>{
