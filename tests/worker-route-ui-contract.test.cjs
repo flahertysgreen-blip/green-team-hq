@@ -219,14 +219,16 @@ test('owner loads every assignment page and retains missing-column fallback',()=
  assert.match(load,/if\(a\.error\)/);
 });
 
-test('owner reload paginates full job history with stable sort and fails closed',()=>{
+test('owner reload paginates every core collection with stable sort and fails closed',()=>{
  const begin=owner.indexOf('async function reload(){');
  const end=owner.indexOf('\nfunction nameFor(',begin);
  const reload=owner.slice(begin,end);
- assert.match(reload,/async function readAllJobs\(\)/);
+ assert.match(reload,/async function readAllRows\(table,columns,sortColumn,sortOptions\)/);
  assert.match(reload,/for\(let offset=0;;offset\+=500\)/);
- assert.match(reload,/\.order\('scheduled_date',\{ascending:true,nullsFirst:false\}\)\.order\('id',\{ascending:true\}\)\.range\(offset,offset\+499\)/);
+ assert.match(reload,/\.order\(sortColumn,sortOptions\)\.order\('id',\{ascending:true\}\)\.range\(offset,offset\+499\)/);
  assert.match(reload,/if\(page\.error\)return \{error:page\.error,data:\[\]\}/);
- assert.match(reload,/rows\.push\(\.\.\.\(page\.data\|\|\[\]\)\)/);
+ for(const table of ['customers','properties','jobs','recurring_services']){
+  assert.ok(reload.includes("readAllRows('"+table+"'"),table+' must be paginated');
+ }
  assert.doesNotMatch(reload,/\.limit\(1000\)/);
 });
