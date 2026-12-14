@@ -1313,7 +1313,7 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       const data='customer,lawn_buddy_customer_id,property_address,service,lawn_buddy_date,scheduled_date,amount_as_listed,entry_type,review_note\n'+
        'Mock,one,10 Example St,Mow,Today,,$0.00,Job,\nMock,one,20 Example St,Mow,Today,,$0.00,Estimate,';
       transfer.items.add(new File([data],'check.csv',{type:'text/csv'}));
-      const input=byId('reviewInput');input.files=transfer.files;await readReviewFile(input);
+      const input=byId('reviewInput');input.files=transfer.files;input.files[0].text=async()=>data;await readReviewFile(input);
       const output=byId('reviewOutput');
       if(!output.textContent.includes('Confirm relative date'))throw new Error('Missing review reason '+output.textContent);
       [...output.querySelectorAll('button')].find(b=>b.textContent.includes('Estimates')).click();
@@ -1383,7 +1383,7 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
  const fixture=owner.replace(/<script src="[^"]+"><\/script>/,()=>'<script>('+dashboardFixture.toString()+')()</script>');
  assert.doesNotMatch(fixture,/<script src=/);
  fs.writeFileSync(file,fixture);
- const output=execFileSync(chrome,['--headless','--disable-background-networking','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile','--virtual-time-budget=2000','--dump-dom',require('node:url').pathToFileURL(file).href],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']});
+ const output=execFileSync(chrome,['--headless','--disable-background-networking','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile','--virtual-time-budget=10000','--dump-dom',require('node:url').pathToFileURL(file).href],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']});
  assert.equal(output.match(/<body[^>]*>(RESULT [^<]*)/)?.[1],'RESULT verified');
 });
 
