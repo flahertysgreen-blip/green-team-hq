@@ -742,3 +742,9 @@ test('owner per-job crew progress deduplicates active worker assignments',()=>{
  assert.match(code,/if\(!assigned\.size\)/);
  assert.match(code,/assigned\.size-started-completed/);
 });
+
+
+test('employee activity queries break timestamp ties by descending activity id',()=>{
+ assert.match(employee,/select\('id,job_id,event_type,created_at'\).*?order\('created_at',\{ascending:false\}\)\.order\('id',\{ascending:false\}\)/);
+ assert.match(employee,/select\('event_type'\).*?order\('created_at',\{ascending:false\}\)\.order\('id',\{ascending:false\}\)\.limit\(1\)/);
+});
