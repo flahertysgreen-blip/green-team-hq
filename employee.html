@@ -109,7 +109,9 @@ async function loadRoute(){
  for(let i=0;i<jobs.length;i+=100){
   const jobIds=jobs.slice(i,i+100).map(j=>j.id);
   for(let offset=0;;offset+=500){
-   const page=await db.from('job_activity').select('id,job_id,event_type,created_at').in('job_id',jobIds).eq('contractor_id',workerId).order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499);
+   let page;
+   try{page=await db.from('job_activity').select('id,job_id,event_type,created_at').in('job_id',jobIds).eq('contractor_id',workerId).order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499)}
+   catch(err){if(request!==routeRequest||employee?.id!==workerId||$('date').value!==date)return;return status('Could not load job activity: '+(err?.message||'Network error'),true)}
    if(request!==routeRequest||employee?.id!==workerId||$('date').value!==date)return;
    if(page.error)return status('Could not load job activity: '+page.error.message,true);
    for(const a of page.data||[])if(!latest.has(a.job_id))latest.set(a.job_id,a.event_type);
