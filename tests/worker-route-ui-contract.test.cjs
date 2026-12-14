@@ -407,11 +407,12 @@ test('employee rechecks active assignment before recording job activity',()=>{
  const begin=employee.indexOf("$('stops').addEventListener('click',async e=>");
  const end=employee.indexOf("\n$('printRoute').addEventListener",begin);
  const code=employee.slice(begin,end);
- const verify=code.indexOf("db.from('job_assignments').select('status').eq('contractor_id',workerId).eq('job_id',jobId).in('status',['assigned','accepted']).limit(1)");
+ const verify=code.indexOf("db.from('job_assignments').select('status').eq('contractor_id',workerId).eq('job_id',jobId)");
  const insert=code.indexOf("db.rpc('green_team_record_worker_activity',");
  assert.ok(verify>=0&&insert>verify);
- assert.ok(code.indexOf('if(!currentAssignment?.length)',verify)<insert);
- assert.ok(code.indexOf('if(assignmentError)',verify)<insert);
+ const guard=code.indexOf("if(!currentAssignment?.some(row=>['assigned','accepted'].includes(String(row.status||'').trim().toLowerCase())))",verify);
+ assert.ok(guard>verify&&guard<insert);
+ assert.ok(code.indexOf('if(assignmentError)',verify)>verify&&code.indexOf('if(assignmentError)',verify)<insert);
 });
 
 test('employee verifies job still belongs to selected date before logging work',()=>{
@@ -1041,4 +1042,70 @@ test('Thursday close catches open worker reports without counting former crew or
  assert.match(result,/1 open job/);
  assert.equal(result.split('reported 2026-12-17').length,2);
  assert.doesNotMatch(result,/former|closed|restarted|later/);
+});
+
+test('Chrome employee journey from offer to completion handles database status casing and owner closure',t=>{
+ const {execFileSync}=require('node:child_process');
+ const chrome=['/usr/bin/google-chrome','/opt/google/chrome/chrome','/usr/lib/chromium/chromium'].find(p=>fs.existsSync(p));
+ if(!chrome)return t.skip('Chrome unavailable');
+ const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'hq-crew-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'employee.html');
+ function crewFixture(){
+  const byId=id=>document.getElementById(id);
+  const rows={
+   contractors:[{id:'c',name:'Fixture crew',user_id:'u',active:true}],
+   jobs:[{id:'visit',service_type:'Fixture mowing',status:'Available',property_id:'p'}],
+   properties:[{id:'p',address:'Test address'}],
+   job_assignments:[{id:'a',job_id:'visit',contractor_id:'c',status:'Offered'}],job_activity:[]
+  };
+  const calls=[];
+  const client={
+   auth:{onAuthStateChange(){},async getUser(){return {data:{user:{id:'u'}}}}},
+   from(table){
+    let records=rows[table];
+    const q={select(){return q},order(){return q},
+     eq(key,value){records=records.filter(r=>r[key]===value);return q},
+     in(key,values){records=records.filter(r=>values.includes(r[key]));return q},
+     range(start,end){return {data:records.slice(start,end+1)}},
+     limit(n){return {data:records.slice(0,n)}},
+     maybeSingle(){return {data:records[0]}},then(resolve){resolve({data:records})}};
+    return q;
+   },
+   async rpc(name,args){
+    if(name==='green_team_worker_accept_offer'&&args.p_assignment_id==='a'){
+     rows.job_assignments[0].status='Accepted';calls.push('accepted');return {data:true};
+    }
+    if(name==='green_team_record_worker_activity'&&args.p_contractor_id==='c'&&args.p_job_id==='visit'){
+     rows.job_activity.unshift({job_id:'visit',contractor_id:'c',event_type:args.p_event_type});
+     calls.push(args.p_event_type);return {data:'ok'};
+    }
+    throw new Error('Unexpected operation');
+   }
+  };
+  window.confirm=()=>true;
+  window.supabase={createClient(){return client}};
+  document.addEventListener('DOMContentLoaded',async()=>{
+   const turn=()=>new Promise(resolve=>setTimeout(resolve,10));
+   try{
+    rows.jobs[0].scheduled_date=byId('date').value;
+    byId('refresh').click();await turn();
+    for(const selector of ['[data-accept]','[data-event="started"]','[data-event="completed"]']){
+     const button=document.querySelector(selector);
+     if(!button||button.disabled)throw new Error('Unavailable '+selector+' '+byId('status').textContent);
+     button.click();await turn();
+    }
+    if(!byId('routeSummary').textContent.includes('0 remaining'))throw new Error('Completion not reflected');
+    rows.jobs[0].status='Completed';rows.job_activity.length=0;
+    byId('refresh').click();await turn();
+    if(document.querySelector('[data-accept],[data-job]')||!byId('routeSummary').textContent.includes('1 closed by owner'))throw new Error('Closed work still shown as available');
+    document.body.textContent='RESULT '+calls.join(',')+' closed';
+   }catch(err){document.body.textContent='RESULT '+err.message}
+  });
+ }
+ const fixture=employee.replace(/<script src="[^"]+"><\/script>/,()=>'<script>('+crewFixture.toString()+')()</script>');
+ assert.doesNotMatch(fixture,/<script src=/);
+ fs.writeFileSync(file,fixture);
+ const output=execFileSync(chrome,['--headless','--disable-background-networking','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile','--virtual-time-budget=1500','--dump-dom',require('node:url').pathToFileURL(file).href],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']});
+ assert.equal(output.match(/<body[^>]*>(RESULT [^<]*)/)?.[1],'RESULT accepted,started,completed closed');
 });
