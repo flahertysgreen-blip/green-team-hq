@@ -551,3 +551,13 @@ test('returning to employee route refreshes assignments without interrupting act
  assert.match(code,/!activityPending\.size/);
  assert.match(code,/loadRoute\(\)/);
 });
+
+test('employee is warned on connection loss and route reloads after reconnect',()=>{
+ const start=employee.indexOf("window.addEventListener('offline'");
+ const end=employee.indexOf("$('refresh').addEventListener",start);
+ assert.ok(start>=0&&end>start);
+ const code=employee.slice(start,end);
+ assert.match(code,/Connection lost\. Your route may be outdated/);
+ assert.match(code,/window\.addEventListener\('online'/);
+ assert.match(code,/if\(employee&&!activityPending\.size\)loadRoute\(\)/);
+});
