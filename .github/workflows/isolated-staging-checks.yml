@@ -1,0 +1,44 @@
+name: Isolated staging SQL and browser checks
+
+on:
+  push:
+    branches:
+      - staging-isolated
+  pull_request:
+    paths:
+      - 'index.html'
+      - 'employee.html'
+      - 'sql/**'
+      - 'tests/**'
+      - 'scripts/check-staging-isolation.cjs'
+      - '.github/workflows/isolated-staging-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  staging-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify staging project references
+        env:
+          STAGING_SUPABASE_PROJECT_REF: novcnpbzdoqjjixrctuh
+        run: node scripts/check-staging-isolation.cjs
+      - name: Verify production project cannot pass staging preflight
+        env:
+          STAGING_SUPABASE_PROJECT_REF: fwosqywzvxryapgcjpli
+        run: |
+          if node scripts/check-staging-isolation.cjs; then
+            echo "ERROR: production ref passed staging isolation guard"
+            exit 1
+          fi
+      - name: Run frontend and SQL static contract tests
+        run: node --test tests/worker-route-ui-contract.test.cjs tests/staging-sql-contract.test.cjs
