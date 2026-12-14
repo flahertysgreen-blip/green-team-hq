@@ -434,17 +434,21 @@ async function generateRecurring(id){const r=recurring.find(x=>x.id===id);if(!r|
 const contractorRoster=['Chris Fonzi','Derek McNamara','Ayden Fonzi','Jason Soto','Angel Williams','Lisa Soto','Robby Ramirez','Jayden Soto','Sarajeanne Santiago','Brenda Flaherty'];
 let assignmentDemo={},payPeriodEnd='',assignmentDate=today(),assignmentFilter='';
 let dbContractors=[],dbAssignments=[],assignmentReady=false;
-let crewActivity=[],crewActivityReady=false;
+let crewActivity=[],crewActivityReady=false,crewActivityRequest=0;
 async function loadCrewActivity(){
+ const request=++crewActivityRequest;
  crewActivityReady=false;
  const rows=[];
  // Page through the full history so older jobs do not disappear after 1,000 activity events.
  for(let offset=0;;offset+=500){
   const {data,error}=await client.from('job_activity').select('id,job_id,contractor_id,event_type,created_at').order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499);
+  // An earlier refresh must never overwrite a newer refresh's result.
+  if(request!==crewActivityRequest)return;
   if(error){crewActivity=[];show('Crew activity could not be loaded: '+error.message,true);return}
   rows.push(...(data||[]));
   if((data||[]).length<500)break;
  }
+ if(request!==crewActivityRequest)return;
  crewActivity=rows;crewActivityReady=true;
 }
 async function crewRefreshActivity(){await loadCrewActivity();renderCrew();if(crewActivityReady)show('Crew activity refreshed.')}
