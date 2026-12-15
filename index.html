@@ -3,8 +3,101 @@
 .day [draggable=true]{cursor:grab;user-select:none}
 .day.dropTarget{background:#d9f3dd;box-shadow:inset 0 0 0 3px #206844}
 .day.current{border:2px solid #206844}.day small{display:block;color:#516858}.event{display:block;font-size:11px;background:#e7f3e9;margin:3px 0;padding:3px;border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.weekday{text-align:center;font-size:12px;color:#607765;font-weight:700}.list{display:grid;gap:8px}.job{border:1px solid #e0e7e0;border-radius:9px;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:10px}.muted{color:#66756a;font-size:13px}.error{background:#fff0ee;color:#8c2727;padding:12px;border-radius:8px}.ok{background:#e7f3e9;color:#1b5b38;padding:10px;border-radius:8px}.form{display:grid;grid-template-columns:1fr 1fr;gap:12px}.form label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600}.wide{grid-column:1/-1}.overlay{position:fixed;inset:0;background:#0007;display:flex;justify-content:flex-end;z-index:20}.drawer{background:white;width:min(550px,100%);height:100%;overflow:auto;padding:22px}.banner{background:#fff5d9;padding:11px 24px;font-size:13px}.hidden{display:none!important}h2{margin:8px 0}nav{display:flex;gap:8px;margin:15px 0;flex-wrap:wrap}nav button.active{background:#206844;color:white}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #e7ece7} @media(max-width:700px){main{padding:10px}.day{min-height:64px;padding:3px}.event,.rainHandle{display:none}.form{grid-template-columns:1fr}.wide{grid-column:auto}.job{align-items:flex-start}.grid{gap:2px}}
-.review-panel{border-top:4px solid #206844;overflow-wrap:anywhere}.review-panel h3{margin:0}.review-table{overflow:auto;max-height:480px;margin-top:10px}.review-table table{min-width:680px}.review-table th{position:sticky;top:0;background:#f2f6f2;z-index:1}.review-table td{vertical-align:top}.review-panel summary{cursor:pointer;color:#206844}</style></head><body><header><div><h1>☘ Green Team HQ</h1><small>Supabase-connected owner calendar · ROUTE + ASSIGNMENTS + PAYROLL PREVIEW</small></div><div class="row"><span id="who"></span><button id="logout" class="hidden" onclick="logout()">Sign out</button></div></header><div class="banner"><b>Staging version:</b> Owner calendar and customer scheduling only. Do not publish to your live main branch until access controls and all workflows are tested. Subcontractor calendar preview is OWNER-ONLY and read-only against Supabase. Moving jobs in this preview does not save changes. No subcontractor login or payroll database writes in this build. Job assignments and agreed pay are saved to Supabase. Pricing and recurring budgets require companion SQL setup. No customer emails or actual payments are sent.</div><main><div id="message"></div><section id="login" class="card" style="max-width:440px;margin:35px auto"><h2>Owner sign in</h2><p class="muted">Use the same Green Team HQ Supabase account you already tested.</p><form onsubmit="login(event)" class="form"><label class="wide">Email<input id="email" type="email" required autocomplete="username"></label><label class="wide">Password<input id="password" type="password" required autocomplete="current-password"></label><button class="primary wide" type="submit">Sign in</button></form><button type="button" class="secondary" id="sendReset" onclick="requestPasswordReset()">Forgot password? Email me a reset link</button></section><section id="passwordReset" class="card hidden" style="max-width:440px;margin:35px auto"><h2>Set a new password</h2><p class="muted">Choose a new password for your Green Team HQ account.</p><form onsubmit="saveRecoveredPassword(event)" class="form"><label class="wide">New password<input id="newPassword" type="password" minlength="12" required autocomplete="new-password"></label><label class="wide">Confirm new password<input id="confirmPassword" type="password" minlength="12" required autocomplete="new-password"></label><button class="primary wide" type="submit">Save new password</button></form></section><section id="workspace" class="hidden"><nav><button id="tabCalendar" class="active" onclick="tab='calendar';render()">Calendar</button><button id="createEstimate" class="primary" onclick="draftEstimate()">+ Create estimate</button><button hidden id="decisionBadge" aria-live="polite" onclick="refreshDecisions(null,true)"></button><button id="viewEstimates" onclick="openEstimates()">Estimates</button><button id="tabLaunch" onclick="tab='launch';render()">☘ Launch readiness</button><button id="tabCustomers" onclick="tab='customers';render()">Customers & properties</button><button id="tabRecurring" onclick="tab='recurring';render()">Recurring schedules</button><button id="tabCrew" onclick="tab='crew';render()">☘ Crew calendar preview</button><button id="tabAssignments" onclick="tab='assignments';render()">☘ Assign jobs & pay</button><button id="tabPayRules" onclick="tab='payrules';render()">🔒 Recurring pay</button><button id="tabPayroll" onclick="tab='payroll';render()">💵 Payroll preview</button><button onclick="reportQueue()">Service reports</button><button id="tabBilling" onclick="tab='billing';render()">🧾 Billing review</button></nav><div id="content"></div></section></main><div id="modal"></div><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script>
+.review-panel{border-top:4px solid #206844;overflow-wrap:anywhere}.review-panel h3{margin:0}.review-table{overflow:auto;max-height:480px;margin-top:10px}.review-table table{min-width:680px}.review-table th{position:sticky;top:0;background:#f2f6f2;z-index:1}.review-table td{vertical-align:top}.review-panel summary{cursor:pointer;color:#206844}</style></head><body><header><div><h1>☘ Green Team HQ</h1><small>Supabase-connected owner calendar · ROUTE + ASSIGNMENTS + PAYROLL PREVIEW</small></div><div class="row"><span id="who"></span><button id="logout" class="hidden" onclick="logout()">Sign out</button></div></header><div class="banner"><b>Staging version:</b> Owner calendar and customer scheduling only. Do not publish to your live main branch until access controls and all workflows are tested. Subcontractor calendar preview is OWNER-ONLY and read-only against Supabase. Moving jobs in this preview does not save changes. No subcontractor login or payroll database writes in this build. Job assignments and agreed pay are saved to Supabase. Pricing and recurring budgets require companion SQL setup. No customer emails or actual payments are sent.</div><main><div id="message"></div><section id="login" class="card" style="max-width:440px;margin:35px auto"><h2>Owner sign in</h2><p class="muted">Use the same Green Team HQ Supabase account you already tested.</p><form onsubmit="login(event)" class="form"><label class="wide">Email<input id="email" type="email" required autocomplete="username"></label><label class="wide">Password<input id="password" type="password" required autocomplete="current-password"></label><button class="primary wide" type="submit">Sign in</button></form><button type="button" class="secondary" id="sendReset" onclick="requestPasswordReset()">Forgot password? Email me a reset link</button></section><section id="passwordReset" class="card hidden" style="max-width:440px;margin:35px auto"><h2>Set a new password</h2><p class="muted">Choose a new password for your Green Team HQ account.</p><form onsubmit="saveRecoveredPassword(event)" class="form"><label class="wide">New password<input id="newPassword" type="password" minlength="12" required autocomplete="new-password"></label><label class="wide">Confirm new password<input id="confirmPassword" type="password" minlength="12" required autocomplete="new-password"></label><button class="primary wide" type="submit">Save new password</button></form></section><section id="workspace" class="hidden"><nav><button id="tabCalendar" class="active" onclick="tab='calendar';render()">Calendar</button><button id="createEstimate" class="primary" onclick="draftEstimate()">+ Create estimate</button><button hidden id="decisionBadge" aria-live="polite" onclick="refreshDecisions(null,true)"></button><button id="viewEstimates" onclick="openEstimates()">Estimates</button><button id="tabLaunch" onclick="tab='launch';render()">☘ Launch readiness</button><button id="tabCustomers" onclick="tab='customers';render()">Customers & properties</button><button id="tabRecurring" onclick="tab='recurring';render()">Recurring schedules</button><button id="tabCrew" onclick="tab='crew';render()">☘ Crew calendar preview</button><button id="tabAssignments" onclick="tab='assignments';render()">☘ Assign jobs & pay</button><button id="tabPayRules" onclick="tab='payrules';render()">🔒 Recurring pay</button><button id="tabFinance" onclick="tab='finance';render()">Financial health</button><button id="tabPayroll"  onclick="tab='payroll';render()">💵 Payroll preview</button><button onclick="reportQueue()">Service reports</button><button id="tabBilling" onclick="tab='billing';render()">🧾 Billing review</button></nav><div id="content"></div></section></main><div id="modal"></div><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script>
 'use strict';
+let financeRequest=0,financeEnd='',financeFocus='';
+function cashMonths(end,data){
+ const [year,month]=end.split('-').map(Number);
+ const rows=Array.from({length:12},(_,i)=>({month:new Date(Date.UTC(year,month-12+i,1)).toISOString().slice(0,7),income:0,refund:0,cost:0,crew:0,count:0,groups:{}}));
+ for(const e of [...data.payments.map(p=>({...p,category:'HQ paid'})),...data.entries]){
+  const r=rows.find(r=>r.month===e.day.slice(0,7));
+  if(!r)continue;
+  const v=Number(e.cents);
+  if(!Number.isSafeInteger(v)||v<0)throw Error('Check transaction amounts.');
+  r.count++;
+  if(['Outside payment','HQ paid'].includes(e.category))r.income+=v;
+  else if(e.category==='Refund')r.refund+=v;
+  else{
+   if(e.category==='Crew paid')r.crew+=v;
+   r.cost+=v;
+  }
+  r.groups[e.category]=(r.groups[e.category]||0)+v;
+ }
+ return rows.map(r=>{
+  const sales=r.income-r.refund,net=sales-r.cost,partial=!r.income||!r.cost;
+  return {...r,sales,net,partial,margin:partial||sales<=0?null:100*net/sales};
+ });
+}
+function financeEntry(end){
+ const day=end===today().slice(0,7)?today():end+'-01';
+ modal('Record cash activity',`<form class="form">
+ <p class="wide">Enter each payment once. Use Outside payment for money received through Lawn Buddy or elsewhere that is missing from HQ. Record gross receipts and processing fees separately.</p>
+ <label>Date<input type="date" required max="${today()}" name="day" value="${day}"></label>
+ <label>Category<select required name="category"><option value="">Choose…</option>${['Outside payment','Crew paid','Fuel','Materials','Equipment & repairs','Insurance','Storage','Software','Processing fees','Advertising','Other operating costs','Refund'].map(c=>`<option>${safe(c)}</option>`).join('')}</select></label>
+ <label>Amount ($)<input type="number" name="amount" step=".01" min=".01" max="9999999.99" required></label>
+ <label>Reference<input maxlength="150" name="memo" placeholder="Receipt or job" required></label>
+ <p class="wide muted">Exclude owner transfers and loan principal. This entry only updates the staging report.</p>
+ <button class="primary wide">Save entry</button></form>`);
+ const form=$('modal').querySelector('form'),id=crypto.randomUUID();
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  const f=new FormData(form),day=f.get('day'),memo=f.get('memo').trim();
+  if(!memo)return alert('Enter a reference.');
+  form.querySelector('button').disabled=true;
+  financeEnd=financeFocus=day.slice(0,7);
+  await renderFinance({action:'add',id,day,category:f.get('category'),memo,cents:Math.round(Number(f.get('amount'))*100)});
+  form.querySelector('button').disabled=false;
+ };
+}
+async function renderFinance(entry=null){
+ if(!ownerVerified||tab!=='finance')return;
+ const request=++financeRequest,epoch=ownerEpoch,end=financeEnd||today().slice(0,7);
+ const content=$('content');
+ content.textContent='Loading financial records…';
+ const current=()=>request===financeRequest&&epoch===ownerEpoch&&ownerVerified&&tab==='finance';
+ try{
+  const {data,error}=await client.rpc('hq_financial_health',{last_month:end+'-01',entry});
+  if(!current())return;
+  if(error||!data)throw Error();
+  if(entry)closeModal();
+  const rows=cashMonths(end,data),money=v=>billingMoney(v/100),max=Math.max(1,...rows.flatMap(r=>[r.income,r.cost+r.refund]));
+  function detail(month){
+   const r=rows.find(r=>r.month===month)||rows[11];
+   financeFocus=r.month;
+   const log=data.entries.filter(e=>e.day.startsWith(r.month));
+   const completed=jobs.filter(j=>payrollDone(j)&&payrollJobDate(j)?.startsWith(r.month));
+   const pay=dbAssignments.filter(a=>completed.some(j=>a.job_id===j.id)&&a.pay_approved&&a.agreed_pay!=null);
+   const approved=pay.reduce((n,a)=>n+Math.round(Number(a.agreed_pay)*100),0);
+   const metric=(title,value)=>`<div style="flex:1;min-width:140px"><small>${title}</small><div style="font-size:1.35rem"><b>${value}</b></div></div>`;
+   $('financeDetail').innerHTML=`<h3>${safe(r.month)} · ${r.count?r.partial?'Partial records':'Recorded activity':'No records'}</h3>
+   <div class="tools">${metric('Receipts less refunds',money(r.sales))}${metric('Operating costs',money(r.cost))}${metric('Operating cash surplus',r.count?money(r.net):'—')}${metric('Cash margin',r.margin==null?'—':r.margin.toFixed(1)+'%')}</div>
+   <p>${!r.count?'Add payments and expenses to see your results.':r.partial?'Receipts or expenses are missing. The balance is incomplete.':'Check for missing expenses and duplicate payments before relying on the margin.'}</p>
+   <p>${completed.length} completed jobs · Crew paid ${money(r.crew)} · Approved pay by service month ${assignmentReady?money(approved):'unavailable'} (shown for comparison only).</p>
+   ${Object.entries(r.groups).map(([label,value])=>`<div class="row"><span>${safe(label)}</span><b>${money(value)}</b></div>`).join('')}
+   ${log.length?'<h4>Manual entries</h4>':''}${log.map((e,i)=>`<div class="row"><span>${safe(e.day)} · ${safe(e.category)} · ${safe(e.memo)} · ${money(e.cents)}</span><button data-void="${i}">Void</button></div>`).join('')}`;
+   for(const b of $('financeDetail').querySelectorAll('[data-void]'))b.onclick=()=>{
+    const e=log[b.dataset.void];if(confirm('Remove '+money(e.cents)+' for '+e.memo+' from this report? The entry will remain in the audit log.'))renderFinance({action:'void',id:e.id});
+   };
+   for(const b of content.querySelectorAll('[data-month]'))b.setAttribute('aria-pressed',String(b.dataset.month===r.month));
+  }
+  content.innerHTML=`<div class="row"><h2>Financial health · Staging</h2><div class="tools"><button class="primary" id="addCash">+ Record payment or cost</button><button id="cashExport">Download CSV</button></div></div>
+  <p>Cash view of recorded operations. Includes dated HQ invoice payments and manual entries. Excludes estimates, unpaid invoices, drafts and unrecorded costs. No automatic Lawn Buddy or bank imports. This is not an accounting profit statement.</p>
+  ${data.undated?`<p class="error">${data.undated} invoices marked paid have no payment date and are excluded.</p>`:''}
+  <div class="card" id="financeDetail"></div>
+  <div class="card"><div class="row"><h3>12 months · Select a month for details</h3><label>Through <input type="month" id="cashEnd" value="${end}" max="${today().slice(0,7)}"></label></div>
+  <div style="overflow:auto"><table style="min-width:560px"><tr><th>Month</th><th style="width:35%"><span style="color:#166241">Receipts</span> / <span style="color:#934617">Costs + refunds</span></th><th>Receipts</th><th>Out</th><th>Net</th></tr>
+  ${rows.slice().reverse().map(r=>`<tr><td><button data-month="${r.month}">${r.month}</button></td><td>${r.count?`<div style="height:9px;background:#24724d;width:${100*r.income/max}%"></div><div style="height:9px;margin-top:3px;background:#b75f27;width:${100*(r.cost+r.refund)/max}%"></div>`:'No records'}</td>
+  <td>${r.count?money(r.income):'—'}</td><td>${r.count?money(r.cost+r.refund):'—'}</td><td>${r.count?money(r.net)+(r.partial?' *':''):'—'}</td></tr>`).join('')}</table></div><small>* Missing receipts or costs</small></div>`;
+  $('cashEnd').onchange=e=>{if(/^\d{4}-\d\d$/.test(e.target.value)&&e.target.value<=today().slice(0,7)){financeFocus=financeEnd=e.target.value;renderFinance()}};
+  $('addCash').onclick=()=>financeEntry(financeFocus||end);
+  for(const b of content.querySelectorAll('[data-month]'))b.onclick=()=>detail(b.dataset.month);
+  $('cashExport').onclick=()=>{
+   const csv=['Month,Receipts,Refunds,Crew paid,Other costs,Net cash,Cash margin %,Coverage',...rows.map(r=>[r.month,...[r.income,r.refund,r.crew,r.cost-r.crew,r.net].map(n=>r.count?(n/100).toFixed(2):''),r.margin?.toFixed(2)??'',!r.count?'Empty':r.partial?'Partial':'Recorded'].join(','))].join('\r\n');
+   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='green-team-cash-'+end+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  };
+  detail(financeFocus||end);
+ }catch{if(current()){content.innerHTML='<p>Could not verify financial records. Refresh before re-entering a payment.</p><button onclick="renderFinance()">Refresh</button>';if(entry)alert('Save unconfirmed. Refresh before re-entering.');}}
+}
 let decisionSequence=0;
 async function refreshDecisions(mark_seen=null,open=false){
  if(!ownerVerified||!session||recoveringPassword)return;
@@ -190,6 +283,7 @@ async function saveRecoveredPassword(e){e.preventDefault();const password=$('new
 
 async function login(e){e.preventDefault();if(!client)return show('Supabase library could not load. Check internet access.',true);show('Signing in…');const {data,error}=await client.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});$('password').value='';if(error)return dbError(error);session=data.session;await enter()}
 function clearOwnerView(){
+ financeRequest++;financeFocus=financeEnd='';
  $('decisionBadge').hidden=true;$('decisionBadge').textContent='';
  clearFileReview();
  ownerEpoch++;ownerVerified=false;recoveringPassword=false;session=null;
@@ -635,11 +729,11 @@ function launchReadinessIssues(){
 }
 function renderLaunchReadiness(){
  $('tabLaunch').classList.add('active');
- ['Calendar','Customers','Recurring','Crew','Assignments','PayRules','Payroll','Billing'].forEach(k=>$('tab'+k).classList.remove('active'));
+ ['Calendar','Customers','Recurring','Crew','Assignments','PayRules','Payroll','Billing','Finance'].forEach(k=>$('tab'+k).classList.remove('active'));
  const m=launchReadinessMetrics();
  $('content').innerHTML=`<h2>☘ Owner operations pilot · readiness</h2>${reviewPanel()}<div class="card"><b>Read-only checklist</b><p class="muted">These counts reflect currently loaded Supabase records. They are not proof of employee access or complete Lawn Buddy migration. No records are changed here.</p><table><tr><th>Record check</th><th>Current</th></tr><tr><td>Customers loaded</td><td>${m.customers}</td></tr><tr><td>Properties loaded</td><td>${m.properties}</td></tr><tr><td>Jobs loaded (all pages)</td><td>${m.jobs}</td></tr><tr><td>Open jobs over 14 days including today</td><td>${m.upcoming}</td></tr><tr><td>Properties without valid customer</td><td>${m.missingProperties}</td></tr><tr><td>Jobs without valid property</td><td>${m.missingJobProperties}</td></tr><tr><td>Jobs without a date</td><td>${m.unscheduledJobs}</td></tr><tr><td>Properties missing street address</td><td>${m.missingAddresses}</td></tr><tr><td>Upcoming jobs without crew assignment</td><td>${assignmentReady?m.upcomingUnassigned:'Unavailable'}</td></tr><tr><td>Upcoming jobs awaiting worker acceptance</td><td>${assignmentReady?m.upcomingOffered:'Unavailable'}</td></tr><tr><td>Jobs with missing or inactive employee logins</td><td>${assignmentReady?m.upcomingUnlinked:'Unavailable'}</td></tr><tr><td>Upcoming jobs without street address</td><td>${m.upcomingMissingAddress}</td></tr></table></div><div class="card"><b>Upcoming jobs needing attention</b><p class="muted">Check each worker’s login and acceptance, and verify the street address. The first 20 issues are shown.</p><div class="list">${launchReadinessIssues().slice(0,20).map(j=>`<div class="job"><div><b>${safe(j.scheduled_date)} · ${safe(nameFor(propFor(j)))}</b><div>${safe(j.service_type)}</div><small>${launchCrewMessage(j.id)}${!String(propFor(j)?.address||'').trim()?'Street address missing.':''}</small></div><button onclick="chosen='${safe(j.scheduled_date)}';month=chosen.slice(0,7);tab='calendar';render()">View day</button></div>`).join('')||'<p class="muted">No missing crew or address issues found in the loaded upcoming jobs.</p>'}</div></div>${assignmentReady?crewAccessReadiness():'<div class="card error">Crew access could not be verified. Refresh before scheduling.</div>'}<div class="card"><b>Before using HQ for daily scheduling</b><p>Compare upcoming jobs and property addresses with Lawn Buddy, test adding and rescheduling a non-customer test job, and verify crew assignments. The employee portal is available for staging tests, but worker sign-in and offer acceptance must be verified before launch. Never share owner credentials with crew.</p><p><b>Billing stays in Lawn Buddy.</b> No automatic texts, card charges, or invoices are activated by this page.</p><button onclick="tab='assignments';render()">Review crew assignments</button> <button onclick="tab='customers';render()">Review addresses</button> <button onclick="reload()">Refresh Supabase counts</button> <button onclick="tab='calendar';render()">Open calendar</button></div>`;
 }
-function render(){if(!ownerVerified)return;if(tab==='launch'){renderLaunchReadiness();return;}$('tabLaunch').classList.remove('active');['Calendar','Customers','Recurring','Crew','Assignments','PayRules','Payroll','Billing'].forEach(k=>$('tab'+k).classList.toggle('active',tab===k.toLowerCase()));if(tab==='calendar')renderCalendar();if(tab==='customers')renderCustomers();if(tab==='recurring')renderRecurring();if(tab==='crew')renderCrew();if(tab==='payroll')renderPayroll();if(tab==='payrules')renderPayRules();if(tab==='assignments')renderAssignments();if(tab==='billing')renderBilling()}
+function render(){if(!ownerVerified)return;if(tab==='launch'){renderLaunchReadiness();return;}$('tabLaunch').classList.remove('active');['Calendar','Customers','Recurring','Crew','Assignments','PayRules','Payroll','Billing','Finance'].forEach(k=>$('tab'+k).classList.toggle('active',tab===k.toLowerCase()));if(tab==='calendar')renderCalendar();if(tab==='customers')renderCustomers();if(tab==='recurring')renderRecurring();if(tab==='crew')renderCrew();if(tab==='payroll')renderPayroll();if(tab==='payrules')renderPayRules();if(tab==='assignments')renderAssignments();if(tab==='billing')renderBilling();if(tab==='finance')renderFinance()}
 function moveMonth(n){const [y,m]=month.split('-').map(Number);const d=new Date(y,m-1+n,1);month=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');chosen=month+'-01';render()}
 function pickDay(d){chosen=d;render()}
 
