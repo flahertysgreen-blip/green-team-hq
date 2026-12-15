@@ -1466,6 +1466,14 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
     }
     byId('tabFinance').click();await turn();
     if(!byId('financeDetail')?.textContent.includes('No records')||document.querySelectorAll('[data-month]').length!==12)throw Error('Cash months');
+    if(!byId('accountForecast'))throw Error('Missing account forecast');
+    showForecast('2026-12');
+    byId('accountForecast').querySelector('[data-scenario]').click();
+    const scenario=byId('whatIf');
+    for(const [key,value] of Object.entries({sales:'300',crew:'120',extra:'30',target:'40'}))scenario.elements[key].value=value;
+    scenario.dispatchEvent(new Event('input'));
+    if(!byId('scenarioResult').textContent.includes('50.0%')||!byId('scenarioResult').textContent.includes('$250.00'))throw Error('Target margin');
+    closeModal();
     byId('addCash').click();if(!byId('modal').querySelector('[name="category"]'))throw Error('Cash entry');closeModal();
     byId('logout').click();await turn();
     if(byId('workspace').getClientRects().length||byId('content').textContent||errors.length)throw new Error('Sign-out '+errors.join(' '));
@@ -1709,4 +1717,24 @@ test('Customer and owner agree on frequency and billing without changing legacy 
   assert.equal(fn({cadence:'biweekly',rate:'month15'}),'Every other week · per month · billed on the 15th');
   assert.equal(fn({cadence:'monthly',rate:'month1'}),'Once a month · per month · billed on the 1st');
  }
+});
+test('Account forecast counts shared monthly prices once and handles split labor and missing inputs',()=>{
+ const src=owner.slice(owner.indexOf('function accountForecast('),owner.indexOf('function forecastScenario('));
+ const ctx=vm.createContext({});vm.runInContext(src+owner.slice(owner.indexOf('function billingCsvCell('),owner.indexOf('function billingPaymentDraftCsv(')),ctx);
+ const data={customers:[{id:'c',name:'=Test'}],properties:[{id:'p',customer_id:'c'},{id:'q',customer_id:'c'}],assignmentReady:true,pricingReady:true,
+ jobs:['p','p','q'].map((property_id,id)=>({property_id,id,scheduled_date:'2026-12-15'})),
+ prices:[{customer_id:'c',price_period:'monthly',customer_price:300,labor_period:'monthly',labor_budget:120}],assignments:[]};
+ data.jobs.push({...data.jobs[0],id:4,status:'Cancelled'},{...data.jobs[0],id:5,scheduled_date:'2027-01-05'});
+ const run=()=>ctx.accountForecast('2026-12',data)[0];
+ assert.equal(run().sales,30000);assert.equal(run().jobs.length,3);assert.equal(run().percent,60);
+ assert.match(ctx.forecastCsv([run()]),/"'=Test"/);
+ data.prices[0].labor_period='visit';assert.equal(run().left,null);
+ data.assignments=[{job_id:0,contractor_id:'a',agreed_pay:17.55},{job_id:0,contractor_id:'b',agreed_pay:12.45},{job_id:1,contractor_id:'a',agreed_pay:20},{job_id:2,contractor_id:'b',agreed_pay:35}];
+ assert.equal(run().cost,8500);assert.equal(run().left,21500);
+ data.assignments[0].agreed_pay=null;assert.equal(run().left,null);
+ data.assignments[0].agreed_pay=10;data.prices[0].price_period='visit';assert.equal(run().left,null);
+ data.prices=[{customer_id:'c',property_id:'p',price_period:'visit',customer_price:15},{customer_id:'c',property_id:'q',price_period:'monthly',customer_price:30}];
+ assert.equal(run().sales,6000);assert.ok(run().left<0);
+ data.prices.push({...data.prices[0]});assert.equal(run().left,null);
+ data.prices=[];assert.equal(run().percent,null);assert.match(ctx.forecastCsv([run()]),/Missing price/);
 });
