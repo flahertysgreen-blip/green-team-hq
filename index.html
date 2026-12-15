@@ -5,6 +5,113 @@
 .day.current{border:2px solid #206844}.day small{display:block;color:#516858}.event{display:block;font-size:11px;background:#e7f3e9;margin:3px 0;padding:3px;border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.weekday{text-align:center;font-size:12px;color:#607765;font-weight:700}.list{display:grid;gap:8px}.job{border:1px solid #e0e7e0;border-radius:9px;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:10px}.muted{color:#66756a;font-size:13px}.error{background:#fff0ee;color:#8c2727;padding:12px;border-radius:8px}.ok{background:#e7f3e9;color:#1b5b38;padding:10px;border-radius:8px}.form{display:grid;grid-template-columns:1fr 1fr;gap:12px}.form label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600}.wide{grid-column:1/-1}.overlay{position:fixed;inset:0;background:#0007;display:flex;justify-content:flex-end;z-index:20}.drawer{background:white;width:min(550px,100%);height:100%;overflow:auto;padding:22px}.banner{background:#fff5d9;padding:11px 24px;font-size:13px}.hidden{display:none!important}h2{margin:8px 0}nav{display:flex;gap:8px;margin:15px 0;flex-wrap:wrap}nav button.active{background:#206844;color:white}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #e7ece7} @media(max-width:700px){main{padding:10px}.day{min-height:64px;padding:3px}.event,.rainHandle{display:none}.form{grid-template-columns:1fr}.wide{grid-column:auto}.job{align-items:flex-start}.grid{gap:2px}}
 .review-panel{border-top:4px solid #206844;overflow-wrap:anywhere}.review-panel h3{margin:0}.review-table{overflow:auto;max-height:480px;margin-top:10px}.review-table table{min-width:680px}.review-table th{position:sticky;top:0;background:#f2f6f2;z-index:1}.review-table td{vertical-align:top}.review-panel summary{cursor:pointer;color:#206844}</style></head><body><header><div><h1>☘ Green Team HQ</h1><small>Supabase-connected owner calendar · ROUTE + ASSIGNMENTS + PAYROLL PREVIEW</small></div><div class="row"><span id="who"></span><button id="logout" class="hidden" onclick="logout()">Sign out</button></div></header><div class="banner"><b>Staging version:</b> Owner calendar and customer scheduling only. Do not publish to your live main branch until access controls and all workflows are tested. Subcontractor calendar preview is OWNER-ONLY and read-only against Supabase. Moving jobs in this preview does not save changes. No subcontractor login or payroll database writes in this build. Job assignments and agreed pay are saved to Supabase. Pricing and recurring budgets require companion SQL setup. No customer emails or actual payments are sent.</div><main><div id="message"></div><section id="login" class="card" style="max-width:440px;margin:35px auto"><h2>Owner sign in</h2><p class="muted">Use the same Green Team HQ Supabase account you already tested.</p><form onsubmit="login(event)" class="form"><label class="wide">Email<input id="email" type="email" required autocomplete="username"></label><label class="wide">Password<input id="password" type="password" required autocomplete="current-password"></label><button class="primary wide" type="submit">Sign in</button></form><button type="button" class="secondary" id="sendReset" onclick="requestPasswordReset()">Forgot password? Email me a reset link</button></section><section id="passwordReset" class="card hidden" style="max-width:440px;margin:35px auto"><h2>Set a new password</h2><p class="muted">Choose a new password for your Green Team HQ account.</p><form onsubmit="saveRecoveredPassword(event)" class="form"><label class="wide">New password<input id="newPassword" type="password" minlength="12" required autocomplete="new-password"></label><label class="wide">Confirm new password<input id="confirmPassword" type="password" minlength="12" required autocomplete="new-password"></label><button class="primary wide" type="submit">Save new password</button></form></section><section id="workspace" class="hidden"><nav><button id="tabCalendar" class="active" onclick="tab='calendar';render()">Calendar</button><button id="createEstimate" class="primary" onclick="draftEstimate()">+ Create estimate</button><button hidden id="decisionBadge" aria-live="polite" onclick="refreshDecisions(null,true)"></button><button id="viewEstimates" onclick="openEstimates()">Estimates</button><button id="tabLaunch" onclick="tab='launch';render()">☘ Launch readiness</button><button id="tabCustomers" onclick="tab='customers';render()">Customers & properties</button><button id="tabRecurring" onclick="tab='recurring';render()">Recurring schedules</button><button id="tabCrew" onclick="tab='crew';render()">☘ Crew calendar preview</button><button id="tabAssignments" onclick="tab='assignments';render()">☘ Assign jobs & pay</button><button id="tabPayRules" onclick="tab='payrules';render()">🔒 Recurring pay</button><button id="tabFinance" onclick="tab='finance';render()">Financial health</button><button id="tabPayroll"  onclick="tab='payroll';render()">💵 Payroll preview</button><button onclick="reportQueue()">Service reports</button><button id="tabBilling" onclick="tab='billing';render()">🧾 Billing review</button></nav><div id="content"></div></section></main><div id="modal"></div><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script>
 'use strict';
+function accountForecast(month,source){
+ const byId=new Map(source.properties.map(p=>[p.id,p]));
+ const names=new Map(source.customers.map(c=>[c.id,c.name]));
+ const byJob=new Map(),groups=new Map();
+ for(const a of source.assignments){
+  if(['declined','cancelled','canceled','withdrawn','rejected'].includes(String(a.status).trim().toLowerCase()))continue;
+  if(!byJob.has(a.job_id))byJob.set(a.job_id,[]);
+  byJob.get(a.job_id).push(a);
+ }
+ for(const j of source.jobs){
+  if(!j.scheduled_date?.startsWith(month+'-')||['cancelled','canceled','awaiting scheduling approval'].includes(String(j.status).trim().toLowerCase()))continue;
+  const p=byId.get(j.property_id),id=p?.customer_id;
+  if(!groups.has(id))groups.set(id,{id,name:names.get(id)||'Unlinked visit',jobs:[],sites:new Set(),issues:new Set(),sales:0,cost:0,done:0});
+  const g=groups.get(id);g.jobs.push(j);g.sites.add(j.property_id);
+  if(j.finished_at||j.status==='Completed')g.done++;
+ }
+ const valid=v=>v!=null&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0;
+ const cents=v=>Math.round(Number(v)*100);
+ for(const g of groups.values()){
+  const accounts=source.prices.filter(p=>p.customer_id===g.id&&p.active!==false);
+  if(!g.id||!names.has(g.id))g.issues.add('Unknown account');
+  if(!source.pricingReady)g.issues.add('Pricing unavailable');
+  if(!source.assignmentReady)g.issues.add('Crew pay unavailable');
+  const used=new Set();
+  for(const j of g.jobs){
+   if(j.from_estimate)g.issues.add('Check approved estimate');
+   for(const field of ['customer_price','labor_budget']){
+    const labor=field==='labor_budget';
+    if(labor){
+     const crew=byJob.get(j.id)||[];
+     if(crew.length){
+      if(!source.assignmentReady||crew.some(a=>!valid(a.agreed_pay))||new Set(crew.map(a=>a.contractor_id)).size!==crew.length)g.issues.add('Check crew pay');
+      else if(accounts.some(p=>p.labor_period==='monthly'&&p.labor_budget!=null&&(!p.property_id||p.property_id===j.property_id)))g.issues.add('Monthly labor and job pay overlap');
+      else{g.cost+=crew.reduce((n,a)=>n+cents(a.agreed_pay),0);g.jobPay=true}
+      continue;
+     }
+    }
+    const candidates=accounts.filter(p=>p[field]!=null&&(!p.property_id||p.property_id===j.property_id));
+    if(candidates.length!==1){g.issues.add(candidates.length?'Overlapping rates':labor?'Missing labor':'Missing price');continue}
+    const p=candidates[0],period=p[labor?'labor_period':'price_period'];
+    if(!valid(p[field])||!['visit','monthly'].includes(period)){g.issues.add('Check rate');continue}
+    if(!p.property_id&&period==='visit'&&source.properties.filter(site=>site.customer_id===g.id).length>1){g.issues.add('Confirm shared visit rate');continue}
+    const key=field+':'+(p.property_id||'all');
+    if(period==='monthly'&&used.has(key))continue;
+    used.add(key);
+    if(labor){g.cost+=cents(p[field]);g.budget=true}
+    else g.sales+=cents(p[field]);
+   }
+  }
+  g.ready=!g.issues.size;
+  g.left=g.ready?g.sales-g.cost:null;
+  g.percent=g.ready&&g.sales?100*g.left/g.sales:null;
+  g.basis=g.ready?(g.budget?(g.jobPay?'Job pay + budgets':'Budget'):'Job pay'):[...g.issues].join(' · ');
+ }
+ return [...groups.values()].sort((a,b)=>Number(b.ready)-Number(a.ready)||(a.percent??-Infinity)-(b.percent??-Infinity)||a.name.localeCompare(b.name));
+}
+function forecastCsv(rows){
+ const header=['Customer','Properties','Scheduled stops','Completed','Projected revenue','Crew cost','After labor','After labor %','Basis or missing data'];
+ return [header.join(','),...rows.map(g=>[billingCsvCell(g.name),g.sites.size,g.jobs.length,g.done,...[g.sales,g.cost,g.left].map(n=>g.ready?(n/100).toFixed(2):''),g.percent?.toFixed(2)??'',billingCsvCell(g.basis)].join(','))].join('\r\n');
+}
+function forecastScenario(g){
+ modal('Check a price',`<p><strong>${safe(g.name)}</strong> · ${g.jobs.length} scheduled stops across ${g.sites.size} properties.</p>
+ <p>Try different amounts for the full month. Nothing here changes pricing, payroll or billing.</p>
+ <form class="form" id="whatIf" onsubmit="return false">
+ <label>Monthly revenue ($)<input required type="number" name="sales" step=".01" min="0" value="${g.ready?(g.sales/100).toFixed(2):''}"></label>
+ <label>Total crew cost ($)<input required type="number" name="crew" step=".01" min="0" value="${g.ready?(g.cost/100).toFixed(2):''}"></label>
+ <label>Other costs ($)<input required type="number" name="extra" min="0" step=".01" value="0"></label>
+ <label>Target margin (%)<input type="number" name="target" min="0" max="99.99" step=".01" placeholder="Optional"></label>
+ <p class="wide muted">Include this account’s materials, travel and share of overhead in other costs.</p>
+ <output class="wide card" aria-live="polite" id="scenarioResult"></output></form>
+ <details><summary>Scheduled visits</summary>${g.jobs.map(j=>`<p>${safe(j.scheduled_date)} · ${safe(propFor(j)?.address||'Unknown address')} · ${safe(j.service_type)}</p>`).join('')}</details>`);
+ const form=$('whatIf');
+ form.oninput=()=>{
+  const out=$('scenarioResult');
+  if(!form.checkValidity()){out.textContent='Enter revenue and crew cost to calculate.';return}
+  const f=new FormData(form),money=n=>billingMoney(n/100),value=k=>Math.round(Number(f.get(k))*100);
+  const sales=value('sales'),cost=value('crew')+value('extra'),left=sales-cost;
+  const needed=f.get('target')===''?null:Math.ceil(cost*10000/(10000-value('target')));
+  out.innerHTML=`<b>${money(left)} remaining · ${sales?(100*left/sales).toFixed(1)+'% margin':'margin unavailable'}</b><p>Break-even revenue ${money(cost)} · ${money(cost/g.jobs.length)} per stop on average</p>${needed==null?'':'Monthly revenue needed for target margin · '+money(needed)}`;
+ };
+ form.oninput();
+}
+function showForecast(month){
+ const all=accountForecast(month,{jobs,customers,properties,prices:pricing,assignments:dbAssignments,pricingReady,assignmentReady});
+ const ready=all.filter(g=>g.ready),missing=all.length-ready.length;
+ const total=ready.reduce((n,g)=>n+g.left,0);
+ const box=$('accountForecast');
+ box.innerHTML=`<div class="row"><h3>Customer margins</h3><label>Service month <input type="month" id="forecastMonth" value="${safe(month)}"></label><button id="exportForecast">Download customer CSV</button></div>
+ <p>Choose a service month to preview scheduled work at current prices, including upcoming stops. Changing this month leaves cash records unchanged. Monthly amounts count once. Crew cost uses agreed job pay or a saved labor budget. Fuel, materials and overhead are excluded. Use Check price to include them.</p>
+ <p><b>${ready.length?billingMoney(total/100)+' after labor across '+ready.length+' accounts':'No complete projections yet'}</b> · ${missing} need review</p>
+ <div class="tools"><label>Customer<input type="search" id="forecastSearch"></label><label>Show<select id="forecastFilter"><option value="all">All accounts</option><option value="check">Needs review</option><option value="loss">Below crew cost</option></select></label></div>
+ <div style="overflow:auto"><table style="min-width:700px"><thead><tr><th>Customer</th><th>Stops</th><th>Revenue</th><th>Crew</th><th>After labor</th><th>Margin</th><th>Basis / review</th><th></th></tr></thead><tbody id="forecastRows"></tbody></table></div>`;
+ let filtered=[];
+ function draw(){
+  const query=$('forecastSearch').value.trim().toLowerCase(),filter=$('forecastFilter').value;
+  filtered=all.filter(g=>g.name.toLowerCase().includes(query)&&(filter==='all'||(filter==='check'?!g.ready:g.ready&&g.left<0)));
+  $('forecastRows').innerHTML=filtered.map((g,i)=>`<tr><td><b>${safe(g.name)}</b><br><small>${g.sites.size} ${g.sites.size===1?'property':'properties'}</small></td><td>${g.jobs.length}</td>
+  ${[g.sales,g.cost,g.left].map(n=>'<td>'+(g.ready?billingMoney(n/100):'—')+'</td>').join('')}
+  <td>${g.percent==null?'—':g.percent.toFixed(1)+'%'}</td><td>${safe(g.basis)}</td><td><button data-scenario="${i}">Check price</button>${g.id?` <button onclick="editCustomer('${safe(g.id)}')">Edit customer</button>`:''}</td></tr>`).join('')||'<tr><td colspan="8">No matching scheduled work.</td></tr>';
+  for(const b of box.querySelectorAll('[data-scenario]'))b.onclick=()=>forecastScenario(filtered[b.dataset.scenario]);
+ }
+ $('forecastMonth').onchange=e=>{if(/^\d{4}-\d\d$/.test(e.target.value))showForecast(e.target.value)};
+ $('forecastSearch').oninput=draw;$('forecastFilter').onchange=draw;draw();
+ $('exportForecast').onclick=()=>{
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([forecastCsv(filtered)],{type:'text/csv'}));a.download='customer-margins-'+month+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+ };
+}
 let financeRequest=0,financeEnd='',financeFocus='';
 function cashMonths(end,data){
  const [year,month]=end.split('-').map(Number);
@@ -63,7 +170,7 @@ async function renderFinance(entry=null){
   const rows=cashMonths(end,data),money=v=>billingMoney(v/100),max=Math.max(1,...rows.flatMap(r=>[r.income,r.cost+r.refund]));
   function detail(month){
    const r=rows.find(r=>r.month===month)||rows[11];
-   financeFocus=r.month;
+   financeFocus=r.month;showForecast(r.month);
    const log=data.entries.filter(e=>e.day.startsWith(r.month));
    const completed=jobs.filter(j=>payrollDone(j)&&payrollJobDate(j)?.startsWith(r.month));
    const pay=dbAssignments.filter(a=>completed.some(j=>a.job_id===j.id)&&a.pay_approved&&a.agreed_pay!=null);
@@ -83,7 +190,7 @@ async function renderFinance(entry=null){
   content.innerHTML=`<div class="row"><h2>Financial health · Staging</h2><div class="tools"><button class="primary" id="addCash">+ Record payment or cost</button><button id="cashExport">Download CSV</button></div></div>
   <p>Cash view of recorded operations. Includes dated HQ invoice payments and manual entries. Excludes estimates, unpaid invoices, drafts and unrecorded costs. No automatic Lawn Buddy or bank imports. This is not an accounting profit statement.</p>
   ${data.undated?`<p class="error">${data.undated} invoices marked paid have no payment date and are excluded.</p>`:''}
-  <div class="card" id="financeDetail"></div>
+  <div class="card" id="financeDetail"></div><div class="card" id="accountForecast"></div>
   <div class="card"><div class="row"><h3>12 months · Select a month for details</h3><label>Through <input type="month" id="cashEnd" value="${end}" max="${today().slice(0,7)}"></label></div>
   <div style="overflow:auto"><table style="min-width:560px"><tr><th>Month</th><th style="width:35%"><span style="color:#166241">Receipts</span> / <span style="color:#934617">Costs + refunds</span></th><th>Receipts</th><th>Out</th><th>Net</th></tr>
   ${rows.slice().reverse().map(r=>`<tr><td><button data-month="${r.month}">${r.month}</button></td><td>${r.count?`<div style="height:9px;background:#24724d;width:${100*r.income/max}%"></div><div style="height:9px;margin-top:3px;background:#b75f27;width:${100*(r.cost+r.refund)/max}%"></div>`:'No records'}</td>
