@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<title>Visit report · Flaherty’s Green Team</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f4ed;color:#18392d;font:16px/1.55 system-ui}
+main{max-width:610px;margin:5vh auto;padding:clamp(18px,5vw,40px);background:white;border-top:6px solid #20593e;box-shadow:0 8px 30px #18392d10}
+header{font-weight:750;color:#235d43}aside{padding:10px;background:#fff0ce;color:#724900;font-size:14px;margin:18px 0}h1{margin-bottom:4px;font-size:28px}
+#scope,#address{white-space:pre-wrap;overflow-wrap:anywhere}#total{font-size:26px}section{border-block:1px solid #deded3;margin:22px 0;padding:12px 0}
+input,button{font:inherit;padding:12px;border:1px solid #abc2af;border-radius:8px;width:100%;margin-top:8px}button{cursor:pointer;background:white;color:#174531;font-weight:650}
+button:first-of-type{background:#175338;color:white}small{color:#54645a}button:disabled{opacity:.6}
+</style>
+<main><header>☘ Flaherty’s Green Team LLC</header>
+<aside>Green Team HQ · Staging preview only. No payment requested.</aside>
+<h1 id="title">Visit report</h1>
+<p id="state" role="status">Loading your photos…</p>
+<div id="report" hidden>
+<section><small>Completion recorded</small><div id="finished"></div>
+<p><strong id="total"></strong></p><div id="terms"></div></section>
+<h2>After service</h2><div id="photos"></div>
+<small>Thank you for choosing Flaherty’s Green Team!</small></div></main>
+<script>
+const URL_SUPA='https://novcnpbzdoqjjixrctuh.supabase.co';
+const PUBLIC_KEY='sb_publishable_0owhRNTaHOCLUNNl5YU6Iw_PPuLX3LZ';
+const el=id=>document.getElementById(id);
+async function showVisit(){
+ const secret=location.hash.slice(1);
+ el('report').hidden=true;
+ el('photos').replaceChildren();
+ try{
+  if(!/^[a-f0-9]{64}$/.test(secret))throw Error();
+  const res=await fetch(URL_SUPA+'/rest/v1/rpc/hq_view_visit',{method:'POST',cache:'no-store',headers:{apikey:PUBLIC_KEY,'Content-Type':'application/json'},body:JSON.stringify({secret})});
+  if(!res.ok)throw Error();
+  const v=await res.json();
+  if(!v?.photos?.length||secret!==location.hash.slice(1))throw Error();
+  const sub=v.day===1||v.day===15;
+  if(!sub&&(!Number.isInteger(v.cents)||v.cents<1))throw Error();
+  el('title').textContent=sub?'Service completed':'Service invoice preview';
+  el('finished').textContent=new Date(v.completed).toLocaleString('en-US',{dateStyle:'full',timeStyle:'long',timeZone:'America/New_York'});
+  el('total').textContent=sub?'$0.00 due for this visit':'Visit total · '+(v.cents/100).toLocaleString('en-US',{style:'currency',currency:'USD'});
+  el('terms').textContent=sub?'Covered by your subscription. Your monthly bill is separate, on the '+(v.day===1?'1st':'15th')+' of each month.':'This preview is for one visit only.';
+  for(const jpeg of v.photos){
+   const img=document.createElement('img');img.style.cssText='display:block;width:100%;border-radius:12px;margin-bottom:16px';
+   img.alt='Property after service';img.src='data:image/jpeg;base64,'+jpeg;
+   el('photos').appendChild(img);
+  }
+  el('state').textContent='';el('report').hidden=false;
+ }catch{el('state').textContent='Unable to open this report. Check the link or ask Green Team for a new one.'}
+}
+window.addEventListener('hashchange',showVisit);
+window.addEventListener('pageshow',e=>{if(e.persisted)showVisit()});
+showVisit();
+</script></html>
