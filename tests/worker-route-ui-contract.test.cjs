@@ -8,6 +8,9 @@ const vm=require('node:vm');
 const root=path.join(__dirname,'..');
 const owner=fs.readFileSync(path.join(root,'index.html'),'utf8');
 const employee=fs.readFileSync(path.join(root,'employee.html'),'utf8');
+function inlineVisitPhotos(html){
+ return html.replace('<script src="visit-photo.js"></script>',()=>'<script>'+fs.readFileSync(path.join(root,'visit-photo.js'),'utf8')+'</script>');
+}
 function inlineScripts(html){
  return [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)].map(m=>m[1]);
 }
@@ -905,7 +908,7 @@ test('Chrome renders the correct owner form for recovery and rate limits offline
   document.body.textContent='RESULT '+visible.join(',')+' '+el('message').textContent+' disabled='+el('sendReset').disabled;
  });
  </script>`;
- const fixture=owner.replace(/<script src="[^"]+"><\/script>/,()=>fake);
+ const fixture=inlineVisitPhotos(owner).replace(/<script src="[^"]+"><\/script>/,()=>fake);
  assert.doesNotMatch(fixture,/<script src=/);
  fs.writeFileSync(file,fixture);
  function inspect(hash){
@@ -1096,6 +1099,8 @@ test('Chrome employee journey from offer to completion handles database status c
      button.click();await turn();
     }
     if(!byId('routeSummary').textContent.includes('0 remaining'))throw new Error('Completion not reflected');
+    const photo=document.querySelector('input[data-visit="visit"]');
+    if(!photo?.multiple||photo.type!=='file'||!photo.accept.includes('image'))throw Error('Missing camera upload');
     rows.jobs[0].status='Completed';rows.job_activity.length=0;
     byId('refresh').click();await turn();
     if(document.querySelector('[data-accept],[data-job]')||!byId('routeSummary').textContent.includes('1 closed by owner'))throw new Error('Closed work still shown as available');
@@ -1103,7 +1108,7 @@ test('Chrome employee journey from offer to completion handles database status c
    }catch(err){document.body.textContent='RESULT '+err.message}
   });
  }
- const fixture=employee.replace(/<script src="[^"]+"><\/script>/,()=>'<script>('+crewFixture.toString()+')()</script>');
+ const fixture=inlineVisitPhotos(employee).replace(/<script src="[^"]+"><\/script>/,()=>'<script>('+crewFixture.toString()+')()</script>');
  assert.doesNotMatch(fixture,/<script src=/);
  fs.writeFileSync(file,fixture);
  const output=execFileSync(chrome,['--headless','--disable-background-networking','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile','--virtual-time-budget=1500','--dump-dom',require('node:url').pathToFileURL(file).href],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']});
@@ -1213,7 +1218,7 @@ test('completed visits do not multiply a customer-wide price or silently drop vo
  const ctx=vm.createContext({billingLoaded:true,pricingReady:true,properties:[{id:'p',customer_id:'c'}],
   jobs:[{id:'one',property_id:'p'},{id:'two',property_id:'p'}],billingInvoices:[],payrollDone:()=>true,
   pricingFor:(id,p)=>p?null:{price_period:'visit',customer_price:150}});
- vm.runInContext(owner.slice(owner.indexOf('function billingVisitReview()'),owner.indexOf('function billingVisitReviewPanel(')),ctx);
+ vm.runInContext(owner.slice(owner.indexOf('function billingVisitReview('),owner.indexOf('function billingVisitReviewPanel(')),ctx);
  const review=()=>ctx.billingVisitReview();
  assert.equal(review().visit.length,0);assert.equal(review().review.length,2);
  ctx.pricingFor=()=>null;assert.equal(review().review[0].reason,'No confirmed price');
@@ -1364,6 +1369,15 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       closeModal();review.open=false;
      }
      if(name==='Customers'){
+      [...byId('content').querySelectorAll('button')].find(b=>b.textContent==='Service history').click();
+      if(!byId('modal').textContent.includes('11:30:00 PM')||!byId('modal').textContent.includes('Photos & service report'))throw Error('Property history time');
+      closeModal();
+      const savedRpc=client.rpc;
+      customers[0].billing_day=15;
+      client.rpc=async()=>({data:{day:15,customer:'c',property:'p',stamp:jobs[0].finished_at,photos:[{id:'photo',jpeg:'AAAA'}]}});
+      await visitReport('j');
+      if(!byId('modal').textContent.includes('$0 due')||byId('modal').querySelector('[name=total]'))throw Error('Subscription billed per visit');
+      closeModal();client.rpc=savedRpc;delete customers[0].billing_day;
       byId('content').querySelector('button.primary').click();
       const form=byId('modal').querySelector('form'),f=form.elements;
       if(!byId('planAddress').disabled)throw new Error('Unexpected recurring default');
@@ -1449,7 +1463,7 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
    }catch(err){document.body.textContent='RESULT '+err.message+' '+errors.join(' ')}
   });
  }
- const fixture=owner.replace(/<script src="[^"]+"><\/script>/,()=>'<script>('+dashboardFixture.toString()+')()</script>');
+ const fixture=inlineVisitPhotos(owner).replace(/<script src="[^"]+"><\/script>/,()=>'<script>('+dashboardFixture.toString()+')()</script>');
  assert.doesNotMatch(fixture,/<script src=/);
  fs.writeFileSync(file,fixture);
  const output=execFileSync(chrome,['--headless','--disable-background-networking','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile','--virtual-time-budget=10000','--dump-dom',require('node:url').pathToFileURL(file).href],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']});
@@ -1618,11 +1632,49 @@ test('Customer review shows the quoted amount and submits a confirmed decision o
 });
 
 test('Completed estimate jobs require price review even with routine visit pricing',()=>{
- const code=owner.slice(owner.indexOf('function billingVisitReview()'),owner.indexOf('function billingVisitReviewPanel('));
+ const code=owner.slice(owner.indexOf('function billingVisitReview('),owner.indexOf('function billingVisitReviewPanel('));
  const result=vm.runInNewContext(code+';billingVisitReview()',{
   billingLoaded:true,pricingReady:true,properties:[{id:'p',customer_id:'c'}],billingInvoices:[],
   jobs:[{id:'test',property_id:'p',from_estimate:true}],payrollDone:()=>true,
   pricingFor:()=>({price_period:'visit',customer_price:50})
  });
  assert.equal(result.visit.length,0);assert.match(result.review[0].reason,/Approved estimate/);
+});
+
+test('History separates properties, skipped dates and owner close times from reported times',()=>{
+ const src=owner.slice(owner.indexOf('function visitTime('),owner.indexOf('function visitHistory('));
+ const ctx=vm.createContext({jobs:[
+  {id:'other',property_id:'y',finished_at:'2026-12-17T02:00:00Z'},
+  {id:'crew',property_id:'x',scheduled_date:'2026-12-15'},
+  {id:'wrong',property_id:'x',status:'Canceled',finished_at:'2026-12-17T02:00:00Z'},
+  {id:'unknown',property_id:'x',status:'Completed',scheduled_date:'2026-12-19'},
+  {id:'future',property_id:'x',scheduled_date:'2026-12-30'}],
+  crewActivityReady:true,crewActivity:[{job_id:'crew',event_type:'completed',created_at:'2026-12-16T02:03:04Z'}],safe:String});
+ vm.runInContext(src,ctx);
+ assert.equal(ctx.propertyVisits('x').length,2);
+ assert.equal(ctx.propertyVisits('x')[0].j.id,'crew');
+ assert.match(ctx.visitSummary('x'),/Dec 15, 2026.*9:03:04 PM/);
+ ctx.crewActivityReady=false;
+ assert.match(ctx.visitSummary('x'),/time unavailable/);
+});
+
+test('Photo reports isolate per-visit pricing, both billing days and unavailable links',async()=>{
+ const [code]=inlineScripts(fs.readFileSync(path.join(root,'visit.html'),'utf8'));
+ for(const day of [null,1,15,'expired']){
+  const nodes={},pictures=[];
+  const element=id=>nodes[id]??={replaceChildren(){},appendChild(img){pictures.push(img)}};
+  const ctx={document:{getElementById:element,createElement:()=>({style:{}})},location:{hash:'#'+'b'.repeat(64)},window:{addEventListener(){}},
+   fetch:async()=>({ok:true,json:async()=>day==='expired'?null:{day,cents:day?null:2500,photos:['AAAA','BBBB'],completed:'2026-12-15T17:01:02Z'}})};
+  vm.runInNewContext(code,ctx);await new Promise(setImmediate);
+  if(day==='expired'){assert.equal(nodes.report.hidden,true);assert.equal(pictures.length,0);continue}
+  assert.equal(nodes.report.hidden,false);assert.equal(pictures.length,2);
+  assert.match(nodes.total.textContent,day?/\$0.00/:/\$25.00/);
+  if(day)assert.match(nodes.terms.textContent,day===1?/1st/:/15th/);
+ }
+});
+test('Monthly accounts are excluded from ordinary per-visit billing even with a saved visit price',()=>{
+ const src=owner.slice(owner.indexOf('function billingVisitReview('),owner.indexOf('function billingVisitReviewPanel('));
+ const ctx={customers:[{id:'c',billing_day:15}],properties:[{id:'p',customer_id:'c'}],jobs:[{id:'j',property_id:'p'}],
+  billingInvoices:[],billingLoaded:true,pricingReady:true,payrollDone:()=>true,pricingFor:()=>({price_period:'visit',customer_price:50})};
+ assert.equal(vm.runInNewContext(src+';billingVisitReview()',ctx).visit.length,0);
 });
