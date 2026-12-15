@@ -1267,6 +1267,7 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
   }
   let unread=[{id:'response',customer:'Pilot Customer',decision:'Approved',occurred_at:'2026-12-14T09:00:00Z'}];
   const client={from:read,rpc:(key,args)=>{
+   if(key==='hq_financial_health')return {data:{entries:[],payments:[],undated:0}};
    if(key!=='hq_estimate_alerts')return read(key);
    if(args.mark_seen==='response')unread=[];
    return {data:unread};
@@ -1457,6 +1458,9 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
      }
      if(name==='Billing'&&(!view.includes('$67.25')||!view.includes('Pilot address')))throw new Error('Missing visit');
     }
+    byId('tabFinance').click();await turn();
+    if(!byId('financeDetail')?.textContent.includes('No records')||document.querySelectorAll('[data-month]').length!==12)throw Error('Cash months');
+    byId('addCash').click();if(!byId('modal').querySelector('[name="category"]'))throw Error('Cash entry');closeModal();
     byId('logout').click();await turn();
     if(byId('workspace').getClientRects().length||byId('content').textContent||errors.length)throw new Error('Sign-out '+errors.join(' '));
     document.body.textContent='RESULT verified';
@@ -1677,4 +1681,16 @@ test('Monthly accounts are excluded from ordinary per-visit billing even with a 
  const ctx={customers:[{id:'c',billing_day:15}],properties:[{id:'p',customer_id:'c'}],jobs:[{id:'j',property_id:'p'}],
   billingInvoices:[],billingLoaded:true,pricingReady:true,payrollDone:()=>true,pricingFor:()=>({price_period:'visit',customer_price:50})};
  assert.equal(vm.runInNewContext(src+';billingVisitReview()',ctx).visit.length,0);
+});
+test('Operating cash combines paid invoices and outside receipts without deducting crew twice',()=>{
+ const source=owner.slice(owner.indexOf('function cashMonths('),owner.indexOf('function financeEntry('));
+ const ctx=vm.createContext({});vm.runInContext(source,ctx);
+ const day='2026-12-15';
+ const rows=ctx.cashMonths('2027-01',{payments:[{day,cents:50000}],entries:[
+ {day,category:'Outside payment',cents:50000},{day,category:'Fuel',cents:10000},
+ {day,category:'Crew paid',cents:35000},{day,category:'Refund',cents:10000},
+ {day:'2027-01-02',category:'Fuel',cents:1500}]});
+ assert.equal(rows.length,12);assert.equal(rows[0].month,'2026-02');
+ assert.equal(rows[10].net,45000);assert.equal(rows[10].margin,50);assert.equal(rows[10].crew,35000);
+ assert.equal(rows[11].margin,null);assert.equal(rows[11].net,-1500);assert.equal(rows[0].count,0);
 });
