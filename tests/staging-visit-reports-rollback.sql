@@ -1,0 +1,34 @@
+begin;
+do $$
+declare o uuid:=(select user_id from public.owner_accounts limit 1); w uuid:=gen_random_uuid();
+cid uuid;pid uuid;j uuid;worker uuid;f uuid;b jsonb;r jsonb;n int:=(select count(*) from public.invoices);
+pic text:=encode(decode('ffd8ff'||repeat('00',120)||'ffd9','hex'),'base64');
+begin
+ insert into auth.users(id) values(w);
+ insert into public.customers(name) values('QA report') returning id into cid;
+ insert into public.properties(customer_id,address) values(cid,'QA') returning id into pid;
+ insert into public.jobs(property_id,service_type,scheduled_date,status) values(pid,'QA mow',current_date,'Available') returning id into j;
+ insert into public.contractors(name,user_id,active) values('QA report',w,true) returning id into worker;
+ insert into public.job_assignments(job_id,contractor_id,status) values(j,worker,'Accepted');
+ set local role authenticated;
+ perform set_config('request.jwt.claim.sub',w::text,true);
+ begin perform public.hq_add_after_photo(j,pic);raise exception 'early';exception when insufficient_privilege then null;end;
+ perform public.green_team_record_worker_activity(j,worker,'completed');
+ f:=public.hq_add_after_photo(j,pic);
+ begin perform public.hq_visit_owner(j);raise exception 'worker read';exception when insufficient_privilege then null;end;
+ perform set_config('request.jwt.claim.sub',o::text,true);
+ b:=public.hq_visit_owner(j,'share',array[f],2500);
+ set local role anon;
+ r:=public.hq_view_visit(b->>'token');
+ if r->>'cents' is distinct from '2500' or r?'customer' or jsonb_array_length(r->'photos')<>1 then raise exception 'price';end if;
+ set local role authenticated;
+ update public.customers set billing_day=15 where id=cid;
+ r:=public.hq_visit_owner(j,'share',array[f],null,15);
+ if public.hq_view_visit(b->>'token') is not null then raise exception 'old token';end if;
+ b:=public.hq_view_visit(r->>'token');
+ if b->>'day' is distinct from '15' or b->>'cents' is not null then raise exception 'subscription';end if;
+ perform public.hq_visit_owner(j,'revoke');
+ if public.hq_view_visit(r->>'token') is not null or (select count(*) from public.invoices)<>n then raise exception 'revoke';end if;
+end $$;
+select 'passed' result;
+rollback;
