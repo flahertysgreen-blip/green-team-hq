@@ -1433,9 +1433,12 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       form.requestSubmit();await turn();
       if(!byId('modal').textContent.includes('$123.45')||!byId('modal').textContent.includes('Mulch <test>'))throw Error('Estimate draft');
       if(byId('modal').querySelector('[data-act="schedule"]'))throw Error('Draft is schedulable');
-      quotes[0].status='Approved';await openEstimates();
+      Object.assign(quotes[0],{status:'Approved',cadence:'biweekly',rate:'month15'});await openEstimates();
       byId('modal').querySelector('[data-act="schedule"]').click();
       const booking=byId('modal').querySelector('form');
+      if(!booking.textContent.includes('Every other week · per month · billed on the 15th'))throw Error('Booking terms');
+      booking.elements.weekday.value='3';booking.elements.weekday.dispatchEvent(new Event('change'));
+      if(dayOfDate(booking.elements.day.value)!==3)throw Error('Booking weekday');
       if(booking.elements.instructions.value||booking.elements.service.value)throw Error('Estimate terms copied to job');
       quotes[0].job_id='j';await openEstimates();
       if(byId('modal').querySelector('[data-act="schedule"]')||!byId('modal').querySelector('[data-act="view"]'))throw Error('Duplicate booking control');
@@ -1451,9 +1454,12 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       byId('createEstimate').click();
       const fresh=byId('modal').querySelector('form');
       Object.entries({customer_name:'QA New',address:'QA Street',amount:'25.05',scope:'Mow',phone:'3525550100'}).forEach(([key,value])=>fresh.elements[key].value=value);
+      fresh.elements.cadence.value='weekly';fresh.elements.cadence.dispatchEvent(new Event('change'));
+      if(fresh.checkValidity())throw Error('Missing billing choice accepted');
+      fresh.elements.rate.value='month1';
       if(!fresh.checkValidity())throw Error('Fresh estimate form blocked');
       await fresh.onsubmit({preventDefault(){}});
-      if(intake?.cents!==2505||intake.customer_name!=='QA New'||intake.address!=='QA Street'||intake.phone!=='3525550100'||'customer_id' in intake||'property_id' in intake)throw Error('New estimate intake payload');
+      if(intake?.rate!=='month1'||intake.cadence!=='weekly'||intake.cents!==2505||intake.customer_name!=='QA New'||intake.address!=='QA Street'||intake.phone!=='3525550100'||'customer_id' in intake||'property_id' in intake)throw Error('New estimate intake payload');
       closeModal();client.rpc=original;
      }
      if(name==='Billing'&&(!view.includes('$67.25')||!view.includes('Pilot address')))throw new Error('Missing visit');
@@ -1693,4 +1699,14 @@ test('Operating cash combines paid invoices and outside receipts without deducti
  assert.equal(rows.length,12);assert.equal(rows[0].month,'2026-02');
  assert.equal(rows[10].net,45000);assert.equal(rows[10].margin,50);assert.equal(rows[10].crew,35000);
  assert.equal(rows[11].margin,null);assert.equal(rows[11].net,-1500);assert.equal(rows[0].count,0);
+});
+test('Customer and owner agree on frequency and billing without changing legacy terms',()=>{
+ for(const page of [owner,fs.readFileSync(path.join(root,'estimate.html'),'utf8')]){
+  const src=page.slice(page.indexOf('function estimateTerms('));
+  const fn=vm.runInNewContext('('+src.slice(0,src.indexOf('\n}')+2)+')');
+  assert.equal(fn({}),'');
+  assert.equal(fn({cadence:'weekly',rate:'visit'}),'Every week · per visit');
+  assert.equal(fn({cadence:'biweekly',rate:'month15'}),'Every other week · per month · billed on the 15th');
+  assert.equal(fn({cadence:'monthly',rate:'month1'}),'Once a month · per month · billed on the 1st');
+ }
 });
