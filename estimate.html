@@ -18,6 +18,12 @@ button:first-of-type{background:#175338;color:white}small{color:#54645a}button:d
 <p><small>Review the work and total before responding. You can respond once. Your name and response time will be recorded.</small></p>
 <button value="Approved">Approve estimate</button><button value="Declined">Decline estimate</button></form></div></main>
 <script>
+function estimateTerms(q){
+ const cadence={weekly:'Every week',biweekly:'Every other week',monthly:'Once a month'}[q.cadence];
+ const rate={visit:'per visit',month1:'per month · billed on the 1st',month15:'per month · billed on the 15th'}[q.rate];
+ return cadence&&rate?cadence+' · '+rate:'';
+}
+
 const URL_SUPA='https://novcnpbzdoqjjixrctuh.supabase.co';
 const PUBLIC_KEY='sb_publishable_0owhRNTaHOCLUNNl5YU6Iw_PPuLX3LZ';
 const secret=location.hash.slice(1), el=id=>document.getElementById(id),form=document.querySelector('form');
@@ -32,7 +38,7 @@ async function review(decision=null,signer_name=null){
   const q=await r.json();
   if(!q){el('details').hidden=true;el('result').textContent='This link is unavailable, expired or already answered. Refresh to check or ask Green Team for a new link.';return}
   el('address').textContent=q.address;el('scope').textContent=q.scope;
-  el('total').textContent='Total · '+(q.cents/100).toLocaleString('en-US',{style:'currency',currency:'USD'});
+  el('total').textContent=(q.cents/100).toLocaleString('en-US',{style:'currency',currency:'USD'})+(estimateTerms(q)?' · '+estimateTerms(q):' total');
   el('details').hidden=false;
   form.hidden=q.status!=='Pending';
   el('result').textContent=form.hidden?'Response recorded · '+q.status:'Respond before '+new Date(q.expires_at).toLocaleString('en-US');
