@@ -156,6 +156,28 @@ function financeEntry(end){
   form.querySelector('button').disabled=false;
  };
 }
+function monthPaydays(month){
+ const first=month+'-01',weeks=[];
+ for(let day=dateAdd(first,(5-dayOfDate(first)+7)%7);day.startsWith(month);day=dateAdd(day,7)){
+  const range=payrollPeriodForPayday(day),data=weeklyCloseData(range);
+  weeks.push({day,close:range.end,approved:Math.round(paySum(data.rows)*100),
+   held:data.rows.filter(r=>!r.approved).length,missing:data.missing.length,open:data.open.length,undated:data.undated.length});
+ }
+ return weeks;
+}
+function crewCashReview(r,money){
+ if(!assignmentReady)return '<p class="error">Refresh assignments before comparing crew costs.</p>';
+ const weeks=monthPaydays(r.month);
+ const total=weeks.reduce((sum,w)=>sum+w.approved,0),gap=total-r.crew;
+ const check=weeks.some(w=>w.held||w.missing||w.undated);
+ return `<section class="card"><h4>Friday payroll · ${safe(r.month)}</h4>
+ <div class="row"><b>Approved for these Fridays · ${money(total)}</b><span>Recorded crew payments · ${money(r.crew)}</span></div>
+ ${gap?`<p class="error">${gap>0?'Approved pay exceeds recorded crew payments':'Recorded crew payments exceed approved pay'} by ${money(Math.abs(gap))}. Check payment dates and missing entries before relying on the cash margin.</p>`:''}
+ ${check?'<p class="error">Some jobs still need review. Approved totals exclude held pay and work without a confirmed finish or crew.</p>':''}
+ ${weeks[0].undated?`<p>${weeks[0].undated} completed visits across all dates have no confirmed finish time. Review them in Payroll.</p>`:''}
+ ${weeks.map(w=>`<div class="row"><span><b>${payrollDateLabel(w.day)} · ${money(w.approved)}</b><br><small>${w.held} pay entries held · ${w.missing} visits missing crew · ${w.open} open visits</small></span><button data-pay-close="${w.close}">Review Thursday · ${payrollDateLabel(w.close)}</button></div>`).join('')}
+ <small>Grouped by Friday payday, including work from the prior month. Payments are grouped by the date recorded. A difference does not establish a balance owed. Only recorded payments reduce cash surplus.</small></section>`;
+}
 async function renderFinance(entry=null){
  if(!ownerVerified||tab!=='finance')return;
  const request=++financeRequest,epoch=ownerEpoch,end=financeEnd||today().slice(0,7);
@@ -180,8 +202,13 @@ async function renderFinance(entry=null){
    <div class="tools">${metric('Receipts less refunds',money(r.sales))}${metric('Operating costs',money(r.cost))}${metric('Operating cash surplus',r.count?money(r.net):'—')}${metric('Cash margin',r.margin==null?'—':r.margin.toFixed(1)+'%')}</div>
    <p>${!r.count?'Add payments and expenses to see your results.':r.partial?'Receipts or expenses are missing. The balance is incomplete.':'Check for missing expenses and duplicate payments before relying on the margin.'}</p>
    <p>${completed.length} completed jobs · Crew paid ${money(r.crew)} · Approved pay by service month ${assignmentReady?money(approved):'unavailable'} (shown for comparison only).</p>
+   ${crewCashReview(r,money)}
    ${Object.entries(r.groups).map(([label,value])=>`<div class="row"><span>${safe(label)}</span><b>${money(value)}</b></div>`).join('')}
    ${log.length?'<h4>Manual entries</h4>':''}${log.map((e,i)=>`<div class="row"><span>${safe(e.day)} · ${safe(e.category)} · ${safe(e.memo)} · ${money(e.cents)}</span><button data-void="${i}">Void</button></div>`).join('')}`;
+   for(const b of $('financeDetail').querySelectorAll('[data-pay-close]'))b.onclick=()=>{
+    if(!current()||!assignmentReady||dayOfDate(b.dataset.payClose)!==4)return;
+    payPeriodEnd=b.dataset.payClose;tab='payroll';render();
+   };
    for(const b of $('financeDetail').querySelectorAll('[data-void]'))b.onclick=()=>{
     const e=log[b.dataset.void];if(confirm('Remove '+money(e.cents)+' for '+e.memo+' from this report? The entry will remain in the audit log.'))renderFinance({action:'void',id:e.id});
    };
