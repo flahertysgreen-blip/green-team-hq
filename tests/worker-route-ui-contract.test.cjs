@@ -1509,7 +1509,9 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
      }
      if(name==='Billing'&&(!view.includes('$67.25')||!view.includes('Pilot address')))throw new Error('Missing visit');
     }
+    billingInvoices=[{id:'billtest',customer_id:'c',status:'unpaid',amount:'76.16',due_date:'2020-01-01'}];
     byId('tabFinance').click();await turn();
+    if(!byId('invoiceAging')?.textContent.includes('Past due · $76.16')||byId('financeDetail').textContent.includes('$76.16'))throw Error('Invoice aging and cash separation');
     if(!byId('financeDetail')?.textContent.includes('No records')||document.querySelectorAll('[data-month]').length!==12)throw Error('Cash months');
     if(!byId('accountForecast'))throw Error('Missing account forecast');
     showForecast('2026-12');
@@ -1885,4 +1887,18 @@ test('Cash export separates payroll differences from net and reports unconfirmed
  assert.match(ctx.payrollFlag(payroll,String),/more approved.*2 held.*1 missing crew/);
  assert.match(ctx.payrollFlag({...payroll,gap:-500},String),/500 more recorded/);
  assert.equal(ctx.payrollFlag(null,String),'Unavailable');
+});
+
+test('Open invoice amounts use calendar days across DST and separate unpaid from ambiguous balances',()=>{
+ const ctx=vm.createContext({billingLoaded:false});
+ vm.runInContext(owner.slice(owner.indexOf('function invoiceAging('),owner.indexOf('async function renderFinance(')),ctx);
+ assert.match(ctx.invoiceAgingPanel(),/unavailable/);
+ const item={status:' Sent ',amount:'10.01',due_date:'2026-03-09'};
+ const dated=['2026-03-10','2026-03-09','2026-03-08','2026-02-07','2026-02-06','2026-01-08','2026-01-07',null].map(due_date=>({...item,due_date}));
+ const skip=['draft','Paid','voided','Cancelled'].map(status=>({...item,status}));
+ const verify=[{paid_at:'2026-03-09'},{status:'partial'},{status:null},{amount:-1},{amount:0.123},{due_date:'2026-02-30'},{job_id:'same'},{job_id:'same'}];
+ const a=ctx.invoiceAging([...dated,...skip,{...item,amount:0},...verify.map(v=>({...item,...v}))],'2026-03-09');
+ assert.deepEqual([...a.buckets],[2002,2002,2002,1001,1001]);
+ assert.equal(a.late,5005);assert.equal(a.total,8008);assert.equal(a.review.length,8);
+ assert.equal(a.open[0].days,61);assert.equal(a.open.at(-1).days,null);
 });
