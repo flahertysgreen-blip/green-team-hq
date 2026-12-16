@@ -1,0 +1,33 @@
+begin;
+do $$
+declare o uuid:=(select user_id from public.owner_accounts limit 1);u uuid:=gen_random_uuid();w uuid;v uuid;addr text:=u::text||'@example.invalid';r jsonb;
+begin
+ insert into auth.users(id,email,invited_at) values(u,addr,now());
+ insert into public.contractors(name,email,active) values('QA employee',addr,true) returning id into w;
+ set local role authenticated;
+ perform set_config('request.jwt.claim.sub',u::text,true);
+ begin perform public.hq_review_employee_login(w,u,addr);raise exception 'self-link';exception when insufficient_privilege then null;end;
+ perform set_config('request.jwt.claim.sub',o::text,true);
+ if public.hq_review_employee_login(w,u,addr)->>'state' is distinct from 'pending' then raise exception 'unconfirmed';end if;
+ reset role;
+ update auth.users set email_confirmed_at=now(),invited_at=null where id=u;
+ if public.hq_review_employee_login(w)->>'state' is distinct from 'unavailable' then raise exception 'uninvited';end if;
+ update auth.users set invited_at=now() where id=u;
+ insert into public.contractors(name,email,active) values('QA duplicate',upper(addr),true) returning id into v;
+ if public.hq_review_employee_login(w)->>'state' is distinct from 'duplicate' then raise exception 'duplicate';end if;
+ update public.contractors set email=null where id=v;
+ set local role authenticated;
+ r:=public.hq_review_employee_login(w);
+ if r->>'state' is distinct from 'ready' or (r->>'login')::uuid is distinct from u then raise exception 'preview';end if;
+ if exists(select from public.contractors where id=w and user_id is not null) then raise exception 'preview wrote';end if;
+ begin perform public.hq_review_employee_login(w,gen_random_uuid(),addr);raise exception 'wrong id';
+ exception when raise_exception then if sqlerrm not like 'Refresh and verify%' then raise;end if;end;
+ begin perform public.hq_review_employee_login(w,u,'other@example.invalid');raise exception 'wrong email';
+ exception when raise_exception then if sqlerrm not like 'Refresh and verify%' then raise;end if;end;
+ if public.hq_review_employee_login(w,u,addr)->>'state' is distinct from 'linked' then raise exception 'link';end if;
+ perform set_config('request.jwt.claim.sub',u::text,true);
+ if not exists(select from public.contractors where id=w and user_id=u) then raise exception 'no employee access';end if;
+ if exists(select from public.contractors where id<>w) or exists(select from public.jobs) or exists(select from public.green_team_owner_assignment_pay()) then raise exception 'unexpected access';end if;
+end $$;
+select 'passed' result;
+rollback;
