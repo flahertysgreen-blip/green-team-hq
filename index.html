@@ -135,24 +135,83 @@ function cashMonths(end,data){
   return {...r,sales,net,partial,margin:partial||sales<=0?null:100*net/sales};
  });
 }
-function financeEntry(end){
+function annualCrewPaid(entries,year){
+ const groups=new Map();
+ let total=0;
+ for(const e of entries){
+  if(e.category!=='Crew paid'||e.voided_at||!e.day.startsWith(year+'-'))continue;
+  const id=e.worker_id||'',cents=Number(e.cents);
+  if(!Number.isSafeInteger(cents)||cents<=0||!Number.isSafeInteger(total+cents))throw Error('Invalid payment');
+  if(!groups.has(id))groups.set(id,{id,name:id?(e.worker_name||'Crew member'):'Unassigned payments',total:0,items:[]});
+  const g=groups.get(id);
+  g.items.push(e);g.total+=cents;total+=cents;
+ }
+ return {total,people:[...groups.values()].sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name))};
+}
+function annualCrewCsv(report,year){
+ return [['Year','Person','Worker ID','Payments','Total paid'],...report.people.map(g=>[year,g.name,g.id,g.items.length,(g.total/100).toFixed(2)])]
+  .map(row=>row.map(billingCsvCell).join(',')).join('\r\n');
+}
+function bindCrewYear(data,end,current){
+ const box=$('crewYear'),body=$('crewTotals'),now=today().slice(0,7);
+ let year=Number(end.slice(0,4)),sequence=0;
+ const money=c=>billingMoney(c/100);
+ async function showYear(y){
+  if(!current()||y<1000||y>Number(now.slice(0,4)))return;
+  year=y;
+  const ticket=++sequence,through=y===Number(now.slice(0,4))?now:y+'-12';
+  box.querySelector('input').value=y;
+  $('yearNext').disabled=y>=Number(now.slice(0,4));
+  $('yearPrev').disabled=y<=1000;
+  body.textContent='Loading crew payments…';
+  try{
+   const result=through===end?{data}:await client.rpc('hq_financial_health',{last_month:through+'-01',entry:null});
+   if(!current()||ticket!==sequence||!body.isConnected)return;
+   if(result.error)throw Error();
+   const report=annualCrewPaid(result.data.entries,y);
+   body.innerHTML=`<div class="row"><b>Total paid in ${y} · ${money(report.total)}</b><button id="crewCsv" ${report.people.length?'':'disabled'}>Download yearly CSV</button></div>
+   ${report.people.map(g=>`<details><summary><b>${safe(g.name)}</b> ${g.id?'· '+safe(g.id.slice(0,8)):''} · ${g.items.length} payment${g.items.length===1?'':'s'} · <b>${money(g.total)}</b></summary>
+   ${g.items.map(e=>`<div class="row"><span>${safe(e.day)} · ${safe(e.memo)}</span><b>${money(e.cents)}</b></div>`).join('')}</details>`).join('')||'<p>No crew payments recorded this year.</p>'}`;
+   $('crewCsv').onclick=()=>{
+    if(!current()||ticket!==sequence)return;
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([annualCrewCsv(report,y)],{type:'text/csv;charset=utf-8'}));
+    a.download='green-team-crew-paid-'+y+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+   };
+  }catch{if(current()&&ticket===sequence)body.textContent='Crew payments unavailable. Refresh the report.'}
+ }
+ $('yearPrev').onclick=()=>showYear(year-1);
+ $('yearNext').onclick=()=>showYear(year+1);
+ box.querySelector('input').onchange=e=>{if(e.target.checkValidity())showYear(Number(e.target.value));else e.target.value=year};
+ showYear(year);
+}
+function financeEntry(end,roster=[]){
  const day=end===today().slice(0,7)?today():end+'-01';
  modal('Record cash activity',`<form class="form">
  <p class="wide">Enter each payment once. Use Outside payment for money received through Lawn Buddy or elsewhere that is missing from HQ. Record gross receipts and processing fees separately.</p>
  <label>Date<input type="date" required max="${today()}" name="day" value="${day}"></label>
  <label>Category<select required name="category"><option value="">Choose…</option>${['Outside payment','Crew paid','Fuel','Materials','Equipment & repairs','Insurance','Storage','Software','Processing fees','Advertising','Other operating costs','Refund'].map(c=>`<option>${safe(c)}</option>`).join('')}</select></label>
+ <div class="wide" id="cashWorker" hidden><label>Paid to<select name="worker_id" disabled><option value="">Choose a crew member…</option>
+ ${roster.map(c=>`<option value="${safe(c.id)}">${safe(c.name)} · ${safe(c.id.slice(0,8))}${c.active?'':' (inactive)'}</option>`).join('')}</select></label>
+ <small>${roster.length?'Record one payment per person using the date you paid them.':'Add the person to your crew first.'}</small></div>
  <label>Amount ($)<input type="number" name="amount" step=".01" min=".01" max="9999999.99" required></label>
  <label>Reference<input maxlength="150" name="memo" placeholder="Receipt or job" required></label>
  <p class="wide muted">Exclude owner transfers and loan principal. This entry only updates the staging report.</p>
  <button class="primary wide">Save entry</button></form>`);
  const form=$('modal').querySelector('form'),id=crypto.randomUUID();
+ form.elements.category.onchange=()=>{
+  const crew=form.elements.category.value==='Crew paid';
+  $('cashWorker').hidden=!crew;
+  form.elements.worker_id.disabled=!crew;
+  form.elements.worker_id.required=crew;
+ };
  form.onsubmit=async e=>{
   e.preventDefault();
   const f=new FormData(form),day=f.get('day'),memo=f.get('memo').trim();
   if(!memo)return alert('Enter a reference.');
   form.querySelector('button').disabled=true;
   financeEnd=financeFocus=day.slice(0,7);
-  await renderFinance({action:'add',id,day,category:f.get('category'),memo,cents:Math.round(Number(f.get('amount'))*100)});
+  await renderFinance({action:'add',id,day,category:f.get('category'),worker_id:f.get('worker_id'),memo,cents:Math.round(Number(f.get('amount'))*100)});
   form.querySelector('button').disabled=false;
  };
 }
@@ -267,7 +326,7 @@ async function renderFinance(entry=null){
    <p>${completed.length} completed jobs · Crew paid ${money(r.crew)} · Approved pay by service month ${assignmentReady?money(approved):'unavailable'} (shown for comparison only).</p>
    ${crewCashReview(r,money)}
    ${Object.entries(r.groups).map(([label,value])=>`<div class="row"><span>${safe(label)}</span><b>${money(value)}</b></div>`).join('')}
-   ${log.length?'<h4>Manual entries</h4>':''}${log.map((e,i)=>`<div class="row"><span>${safe(e.day)} · ${safe(e.category)} · ${safe(e.memo)} · ${money(e.cents)}</span><button data-void="${i}">Void</button></div>`).join('')}`;
+   ${log.length?'<h4>Manual entries</h4>':''}${log.map((e,i)=>`<div class="row"><span>${safe(e.day)} · ${safe(e.category)} · ${e.worker_name?safe(e.worker_name)+" · ":""}${safe(e.memo)} · ${money(e.cents)}</span><button data-void="${i}">Void</button></div>`).join('')}`;
    for(const b of $('financeDetail').querySelectorAll('[data-pay-close]'))b.onclick=()=>{
     if(!current()||!assignmentReady||dayOfDate(b.dataset.payClose)!==4)return;
     payPeriodEnd=b.dataset.payClose;tab='payroll';render();
@@ -280,6 +339,10 @@ async function renderFinance(entry=null){
   content.innerHTML=`<div class="row"><h2>Financial health · Staging</h2><div class="tools"><button class="primary" id="addCash">+ Record payment or cost</button><button id="cashExport">Download CSV</button></div></div>
   <p>Cash view of recorded operations. Includes dated HQ invoice payments and manual entries. Excludes estimates, unpaid invoices, drafts and unrecorded costs. No automatic Lawn Buddy or bank imports. This is not an accounting profit statement.</p>
   ${data.undated?`<p class="error">${data.undated} invoices marked paid have no payment date and are excluded.</p>`:''}
+  <section class="card" id="crewYear"><div class="row"><h3>Crew paid by person</h3><div class="tools"><button id="yearPrev" aria-label="Previous year">‹</button><label>Year <input type="number" min="1000" max="${today().slice(0,4)}" required style="width:100px" value="${end.slice(0,4)}"></label><button id="yearNext" aria-label="Next year">›</button></div></div>
+  <p>Jan 1 through year end or today. Includes recorded Crew paid entries by payment date. Approving payroll alone does not record a payment. Select a name for payment history.</p>
+  <div id="crewTotals" aria-live="polite"></div>
+  ${assignmentReady?'<button onclick="openCrewProfile()">Add crew member</button>':''}</section>
   <div class="card" id="financeDetail"></div>${invoiceAgingPanel()}<div class="card" id="accountForecast"></div>
   <div class="card"><div class="row"><h3>12 months · Select a month for details</h3><label>Through <input type="month" id="cashEnd" value="${end}" max="${today().slice(0,7)}"></label></div>
   <p>Payroll compares approved Friday pay with recorded crew payments. Select a month to review differences.</p>
@@ -288,7 +351,8 @@ async function renderFinance(entry=null){
   ${rows.slice().reverse().map(r=>`<tr><td><button data-month="${r.month}">${r.month}</button></td><td>${r.count?`<div style="height:9px;background:#24724d;width:${100*r.income/max}%"></div><div style="height:9px;margin-top:3px;background:#b75f27;width:${100*(r.cost+r.refund)/max}%"></div>`:'No records'}</td>
   <td>${r.count?money(r.income):'—'}</td><td>${r.count?money(r.cost+r.refund):'—'}</td><td>${r.count?money(r.net)+(r.partial?' *':''):'—'}</td><td data-payroll-month="${r.month}" class="${!r.payroll||r.payroll.gap||r.payroll.held||r.payroll.missing?'error':''}">${safe(payrollFlag(r.payroll,money))}</td></tr>`).join('')}</table></div><small>* Missing receipts or costs</small></div>`;
   $('cashEnd').onchange=e=>{if(/^\d{4}-\d\d$/.test(e.target.value)&&e.target.value<=today().slice(0,7)){financeFocus=financeEnd=e.target.value;renderFinance()}};
-  $('addCash').onclick=()=>financeEntry(financeFocus||end);
+  bindCrewYear(data,end,current);
+  $('addCash').onclick=()=>financeEntry(financeFocus||end,data.roster);
   for(const b of content.querySelectorAll('[data-month]'))b.onclick=()=>detail(b.dataset.month);
   $('cashExport').onclick=()=>{
    const csv=cashReportCsv(rows);
