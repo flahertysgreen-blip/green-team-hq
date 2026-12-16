@@ -1520,6 +1520,7 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
     if(!byId('scenarioResult').textContent.includes('50.0%')||!byId('scenarioResult').textContent.includes('$250.00'))throw Error('Target margin');
     closeModal();
     byId('addCash').click();if(!byId('modal').querySelector('[name="category"]'))throw Error('Cash entry');closeModal();
+    if(document.querySelectorAll('[data-payroll-month]').length!==12)throw Error('Missing payroll indicators');
     const jump=byId('financeDetail').querySelector('[data-pay-close]');
     if(!jump)throw Error('Friday payroll missing');
     jump.click();
@@ -1868,4 +1869,20 @@ test('Friday payroll comparison spans year end, excludes holds and preserves rec
  assert.doesNotMatch(ctx.crewCashReview({...r,crew:2550},String),/exceed/);
  ctx.assignmentReady=false;
  assert.doesNotMatch(ctx.crewCashReview(r,String),/data-pay-close/);
+});
+
+test('Cash export separates payroll differences from net and reports unconfirmed visits once',()=>{
+ const ctx=vm.createContext({});
+ vm.runInContext(owner.slice(owner.indexOf('function payrollFlag('),owner.indexOf('function crewCashReview(')),ctx);
+ const payroll={total:11000,gap:1000,held:2,missing:1,undated:3};
+ const r={month:'2026-12',income:40000,refund:0,cost:15000,crew:10000,net:25000,count:3,margin:62.5,payroll};
+ const lines=ctx.cashReportCsv([r,{...r,month:'2027-01',payroll:{...payroll,gap:-500,total:9500}},{...r,month:'2027-02',payroll:null}]).split('\r\n');
+ assert.equal(lines.length,4);
+ for(const line of lines)assert.equal(line.split(',').length,14);
+ assert.match(lines[1],/250.00,62.50,Recorded,110.00,10.00,2,1,Review,3$/);
+ assert.match(lines[2],/95.00,-5.00,2,1,Review,$/);
+ assert.match(lines[3],/Recorded,,,,,Unavailable,$/);
+ assert.match(ctx.payrollFlag(payroll,String),/more approved.*2 held.*1 missing crew/);
+ assert.match(ctx.payrollFlag({...payroll,gap:-500},String),/500 more recorded/);
+ assert.equal(ctx.payrollFlag(null,String),'Unavailable');
 });
