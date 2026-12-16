@@ -1274,7 +1274,7 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
   }
   let unread=[{id:'response',customer:'Pilot Customer',decision:'Approved',occurred_at:'2026-12-14T09:00:00Z'}];
   const client={from:read,rpc:(key,args)=>{
-   if(key==='hq_financial_health')return {data:{entries:[],payments:[],undated:0}};
+   if(key==='hq_financial_health')return {data:{roster:rows.contractors,entries:args.last_month.startsWith('2024-12')?[{category:'Crew paid',worker_id:'w',worker_name:'Pilot Worker',day:'2024-12-31',cents:12345,memo:'Check 12'}]:[],payments:[],undated:0}};
    if(key!=='hq_estimate_alerts')return read(key);
    if(args.mark_seen==='response')unread=[];
    return {data:unread};
@@ -1521,7 +1521,20 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
     scenario.dispatchEvent(new Event('input'));
     if(!byId('scenarioResult').textContent.includes('50.0%')||!byId('scenarioResult').textContent.includes('$250.00'))throw Error('Target margin');
     closeModal();
-    byId('addCash').click();if(!byId('modal').querySelector('[name="category"]'))throw Error('Cash entry');closeModal();
+    const yearInput=byId('crewYear').querySelector('input');
+    yearInput.value='2024';yearInput.dispatchEvent(new Event('change'));await turn();
+    if(!byId('crewTotals').textContent.includes('$123.45')||!byId('crewTotals').textContent.includes('Check 12'))throw Error('Crew annual report');
+    byId('yearPrev').click();await turn();
+    if(byId('crewTotals').textContent.includes('$123.45'))throw Error('Previous year leaked');
+    byId('addCash').click();
+    const cashForm=byId('modal').querySelector('form'),payee=cashForm.elements.worker_id;
+    cashForm.elements.category.value='Crew paid';cashForm.elements.category.dispatchEvent(new Event('change'));
+    if(!payee.required||payee.disabled||payee.checkValidity())throw Error('Crew selection missing');
+    payee.value='w';
+    if(new FormData(cashForm).get('worker_id')!=='w')throw Error('Worker ID missing');
+    cashForm.elements.category.value='Fuel';cashForm.elements.category.dispatchEvent(new Event('change'));
+    if(new FormData(cashForm).has('worker_id'))throw Error('Worker retained on fuel');
+    closeModal();
     if(document.querySelectorAll('[data-payroll-month]').length!==12)throw Error('Missing payroll indicators');
     const jump=byId('financeDetail').querySelector('[data-pay-close]');
     if(!jump)throw Error('Friday payroll missing');
@@ -1901,4 +1914,16 @@ test('Open invoice amounts use calendar days across DST and separate unpaid from
  assert.deepEqual([...a.buckets],[2002,2002,2002,1001,1001]);
  assert.equal(a.late,5005);assert.equal(a.total,8008);assert.equal(a.review.length,8);
  assert.equal(a.open[0].days,61);assert.equal(a.open.at(-1).days,null);
+});
+
+test('Annual crew payments use payment date and worker ID, exclude voids and protect spreadsheet cells',()=>{
+ const ctx=vm.createContext({});
+ vm.runInContext(owner.slice(owner.indexOf('function annualCrewPaid('),owner.indexOf('function bindCrewYear('))+owner.slice(owner.indexOf('function billingCsvCell('),owner.indexOf('function billingPaymentDraftCsv(')),ctx);
+ const a={day:'2026-12-31',category:'Crew paid',worker_id:'a',worker_name:'=Alex',cents:3301};
+ const r=ctx.annualCrewPaid([a,{...a,day:'2026-01-01',cents:199},{...a,worker_id:'b'},{...a,day:'2027-01-01'},{...a,voided_at:'now'},{...a,category:'Fuel'},{...a,worker_id:null,cents:50}],2026);
+ assert.equal(r.total,6851);assert.equal(r.people.length,3);assert.equal(r.people[0].total,3500);
+ assert.equal(r.people[2].name,'Unassigned payments');
+ const csv=ctx.annualCrewCsv(r,2026);
+ assert.ok(csv.includes('"\'=Alex","a","2","35.00"'));
+ assert.equal(csv.split('\n').length,4);
 });
