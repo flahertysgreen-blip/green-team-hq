@@ -1524,6 +1524,7 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
     const yearInput=byId('crewYear').querySelector('input');
     yearInput.value='2024';yearInput.dispatchEvent(new Event('change'));await turn();
     if(!byId('crewTotals').textContent.includes('$123.45')||!byId('crewTotals').textContent.includes('Check 12'))throw Error('Crew annual report');
+    if(!byId('crewTotals').querySelector('[data-person-csv]')||!byId('crewTotals').textContent.includes('Monthly payments · 2024'))throw Error('Missing monthly breakdown');
     byId('yearPrev').click();await turn();
     if(byId('crewTotals').textContent.includes('$123.45'))throw Error('Previous year leaked');
     byId('addCash').click();
@@ -1926,4 +1927,19 @@ test('Annual crew payments use payment date and worker ID, exclude voids and pro
  const csv=ctx.annualCrewCsv(r,2026);
  assert.ok(csv.includes('"\'=Alex","a","2","35.00"'));
  assert.equal(csv.split('\n').length,4);
+});
+
+test('Crew monthly totals match annual cents and individual exports isolate references',()=>{
+ const ctx=vm.createContext({});
+ vm.runInContext(owner.slice(owner.indexOf('function annualCrewPaid('),owner.indexOf('function bindCrewYear('))+owner.slice(owner.indexOf('function billingCsvCell('),owner.indexOf('function billingPaymentDraftCsv(')),ctx);
+ const e={day:'2024-02-29',category:'Crew paid',worker_name:'Lee',worker_id:'a',cents:1234,memo:'=1+1'};
+ const report=ctx.annualCrewPaid([e,{...e,cents:66,memo:'Check "7", cash'},{...e,day:'2024-03-01',cents:55},{...e,worker_id:'b',memo:'Private'}],2024);
+ const g=report.people[0];
+ assert.deepEqual([...g.months.slice(0,4)],[0,1300,55,0]);
+ assert.equal(g.months.reduce((a,b)=>a+b),g.total);
+ const detail=ctx.personPaymentsCsv(g);
+ assert.equal(detail.split('\r\n').length,4);
+ assert.doesNotMatch(detail,/Private/);
+ assert.ok(detail.includes('"\'=1+1"')&&detail.includes('"Check ""7"", cash"'));
+ assert.ok(ctx.annualCrewCsv(report,2024,3).includes('"13.55","0.00","13.00","0.55",""'));
 });
