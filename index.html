@@ -142,15 +142,28 @@ function annualCrewPaid(entries,year){
   if(e.category!=='Crew paid'||e.voided_at||!e.day.startsWith(year+'-'))continue;
   const id=e.worker_id||'',cents=Number(e.cents);
   if(!Number.isSafeInteger(cents)||cents<=0||!Number.isSafeInteger(total+cents))throw Error('Invalid payment');
-  if(!groups.has(id))groups.set(id,{id,name:id?(e.worker_name||'Crew member'):'Unassigned payments',total:0,items:[]});
+  if(!groups.has(id))groups.set(id,{id,name:id?(e.worker_name||'Crew member'):'Unassigned payments',total:0,items:[],months:Array(12).fill(0)});
   const g=groups.get(id);
+  const month=Number(e.day.slice(5,7));
+  if(!Number.isInteger(month)||month<1||month>12)throw Error('Invalid payment month');
+  g.months[month-1]+=cents;
   g.items.push(e);g.total+=cents;total+=cents;
  }
  return {total,people:[...groups.values()].sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name))};
 }
-function annualCrewCsv(report,year){
- return [['Year','Person','Worker ID','Payments','Total paid'],...report.people.map(g=>[year,g.name,g.id,g.items.length,(g.total/100).toFixed(2)])]
+const crewMonths=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function annualCrewCsv(report,year,throughMonth=12){
+ return [['Year','Person','Worker ID','Payments','Total paid',...crewMonths],...report.people.map(g=>[year,g.name,g.id,g.items.length,(g.total/100).toFixed(2),...g.months.map((c,k)=>k<throughMonth?(c/100).toFixed(2):'')])]
   .map(row=>row.map(billingCsvCell).join(',')).join('\r\n');
+}
+function personPaymentsCsv(g){
+ return [['Date paid','Person','Worker ID','Amount paid','Reference'],...g.items.map(e=>[e.day,e.worker_name||g.name,g.id,(e.cents/100).toFixed(2),e.memo])]
+  .map(row=>row.map(billingCsvCell).join(',')).join('\r\n');
+}
+function crewDownload(csv,filename){
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+ a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 function bindCrewYear(data,end,current){
  const box=$('crewYear'),body=$('crewTotals'),now=today().slice(0,7);
@@ -170,13 +183,19 @@ function bindCrewYear(data,end,current){
    if(result.error)throw Error();
    const report=annualCrewPaid(result.data.entries,y);
    body.innerHTML=`<div class="row"><b>Total paid in ${y} · ${money(report.total)}</b><button id="crewCsv" ${report.people.length?'':'disabled'}>Download yearly CSV</button></div>
-   ${report.people.map(g=>`<details><summary><b>${safe(g.name)}</b> ${g.id?'· '+safe(g.id.slice(0,8)):''} · ${g.items.length} payment${g.items.length===1?'':'s'} · <b>${money(g.total)}</b></summary>
+   ${report.people.map((g,index)=>`<details><summary><b>${safe(g.name)}</b> ${g.id?'· '+safe(g.id.slice(0,8)):''} · ${g.items.length} payment${g.items.length===1?'':'s'} · <b>${money(g.total)}</b></summary>
+   <div class="row"><h4>Monthly payments · ${y}</h4><button data-person-csv="${index}">Download this person’s payments</button></div>
+   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px">
+   ${g.months.slice(0,Number(through.slice(5))).map((v,k)=>`<div><small>${crewMonths[k]}</small><br><b>${money(v)}</b><div style="height:6px;background:#e6eee9"><div style="height:100%;background:#206844;width:${100*v/Math.max(...g.months)}%"></div></div></div>`).join('')}</div>
+   <h4>Payment history</h4>
    ${g.items.map(e=>`<div class="row"><span>${safe(e.day)} · ${safe(e.memo)}</span><b>${money(e.cents)}</b></div>`).join('')}</details>`).join('')||'<p>No crew payments recorded this year.</p>'}`;
    $('crewCsv').onclick=()=>{
+    if(current()&&ticket===sequence)crewDownload(annualCrewCsv(report,y,Number(through.slice(5))),'green-team-crew-paid-'+y+'.csv');
+   };
+   for(const b of body.querySelectorAll('[data-person-csv]'))b.onclick=()=>{
     if(!current()||ticket!==sequence)return;
-    const a=document.createElement('a');
-    a.href=URL.createObjectURL(new Blob([annualCrewCsv(report,y)],{type:'text/csv;charset=utf-8'}));
-    a.download='green-team-crew-paid-'+y+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+    const person=report.people[b.dataset.personCsv];
+    crewDownload(personPaymentsCsv(person),'green-team-payments-'+(person.id||'unassigned')+'-'+y+'.csv');
    };
   }catch{if(current()&&ticket===sequence)body.textContent='Crew payments unavailable. Refresh the report.'}
  }
