@@ -1036,7 +1036,8 @@ test('Thursday review separates locked unpaid assignments from editable offers',
 
 test('Thursday close catches open worker reports without counting former crew or newer starts',()=>{
  const ctx=vm.createContext({crewActivityReady:true,safe:String,nameFor:j=>j.id,propFor:j=>j,payrollDone:j=>j.done,
-  payrollJobDate:j=>j.finished_at,dbContractors:[],
+  payrollJobDate:j=>j.finished_at,dbContractors:[],visitTime:String,payrollDateLabel:String,
+  finishCloseDay:d=>d==='2026-12-17'?d:'2026-12-24',dateAdd:d=>d==='2026-12-17'?'2026-12-18':'2026-12-25',
   jobs:['open','closed','former','restarted','later'].map(id=>({id,scheduled_date:'2026-12-18',done:id==='closed'})),
   dbAssignments:['open','closed','restarted','later'].map(job_id=>({job_id,contractor_id:'worker',status:'Accepted'})),
   crewActivity:['restarted','open','open','closed','former','restarted','later'].map((job_id,i)=>({job_id,contractor_id:'worker',event_type:i?'completed':'started',created_at:job_id==='later'?'2026-12-18':'2026-12-17'}))});
@@ -1044,7 +1045,13 @@ test('Thursday close catches open worker reports without counting former crew or
  const result=ctx.payrollOpenReports({start:'2026-12-11',end:'2026-12-17'});
  assert.match(result,/1 open job/);
  assert.equal(result.split('reported 2026-12-17').length,2);
- assert.doesNotMatch(result,/former|closed|restarted|later/);
+ assert.doesNotMatch(result,/former|closed|restarted|later|payroll uses the scheduled date/);
+ ctx.dbAssignments.push({job_id:'open',contractor_id:'second',status:'Assigned'});
+ ctx.crewActivity.unshift({job_id:'open',contractor_id:'second',event_type:'completed',created_at:'2026-12-18'});
+ const split=ctx.payrollOpenReports({start:'2026-12-11',end:'2026-12-17'});
+ assert.match(split,/different pay weeks/);
+ assert.match(split,/approved · 2026-12-18/);
+ assert.match(split,/approved · 2026-12-25/);
 });
 
 test('Chrome employee journey from offer to completion handles database status casing and owner closure',t=>{
@@ -1314,12 +1321,23 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       if(!finishForm.querySelector('button').disabled||finishForm.elements.verified.checked)throw Error('Missing time allowed');
       finishForm.elements.local.value='2026-01-08T23:59:59';
       finishForm.elements.local.dispatchEvent(new Event('input'));
-      if(!byId('finishPreview').textContent.includes('Different pay week')||!byId('finishPreview').textContent.includes('Jan 8, 2026'))throw Error('Thursday cutoff');
+      if(!byId('finishPreview').textContent.includes('Jan 9, 2026')||!byId('finishPreview').textContent.includes('Different pay week')||!byId('finishPreview').textContent.includes('Jan 8, 2026'))throw Error('Thursday cutoff');
       finishForm.elements.verified.checked=true;
       finishForm.elements.local.value='2026-01-09T00:00:00';
       finishForm.elements.local.dispatchEvent(new Event('input'));
-      if(finishForm.elements.verified.checked||!byId('finishPreview').textContent.includes('Jan 15, 2026'))throw Error('Friday cutoff');
+      if(!byId('finishPreview').textContent.includes('Jan 16, 2026')||finishForm.elements.verified.checked||!byId('finishPreview').textContent.includes('Jan 15, 2026'))throw Error('Friday cutoff');
       closeModal();
+      {
+       const savedAssignments=dbAssignments,savedEvents=crewActivity;
+       dbAssignments=['w','second'].map(contractor_id=>({job_id:'rain0',contractor_id,status:'Accepted'}));
+       crewActivity=dbAssignments.map((a,i)=>({...a,id:'event'+i,event_type:'completed',created_at:i?'2026-01-09T05:00:00Z':'2026-01-09T04:59:59Z'}));
+       reviewFinish('rain0');
+       const multi=byId('modal').querySelector('form'),select=multi.elements.source;
+       if(select.value!=='choose'||!multi.querySelector('button').disabled)throw Error('Crew time automatically selected');
+       select.value='event1';select.dispatchEvent(new Event('change'));
+       if(multi.querySelector('button').disabled||!byId('finishPreview').textContent.includes('Jan 16, 2026'))throw Error('Crew payday selection');
+       closeModal();dbAssignments=savedAssignments;crewActivity=savedEvents;
+      }
       chosen='2026-12-01';renderCalendar();
       const cells=document.querySelectorAll('.grid .day'),start=cells[16],end=cells[17];
       const drag=(el,type)=>el.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:new DataTransfer()}));
