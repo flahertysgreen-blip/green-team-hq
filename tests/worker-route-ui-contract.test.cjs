@@ -948,7 +948,7 @@ test('payroll hides totals on load failure and flags unassigned completed work',
  const ctx=vm.createContext({$:()=>panel,assignmentReady:false,crewActivityReady:false,assignmentDemo:{},dbAssignments:[],dbContractors:[],
   payrollPayday:()=> '2026-12-11',payrollPeriodForPayday:()=>({start:'2026-12-04',end:'2026-12-10'}),
   payrollJobDate:j=>j.scheduled_date,payrollDone:()=>true,payrollDateLabel:String,payrollCurrency:String,
-  safe:String,propFor:j=>j,nameFor:()=> 'Test yard',jobs:[{id:'a',scheduled_date:'2026-12-09',service_type:'Mow'}]});
+  safe:String,propFor:j=>j,nameFor:()=> 'Test yard',jobs:[{id:'a',finished_at:'2026-12-09T18:00:00Z',scheduled_date:'2026-12-09',service_type:'Mow'}]});
  vm.runInContext(owner.slice(owner.indexOf('function renderPayroll(){'),owner.indexOf('</script>',owner.indexOf('function renderPayroll(){'))),ctx);
  ctx.renderPayroll();
  assert.match(panel.innerHTML,/Payroll unavailable/);
@@ -1417,6 +1417,19 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       date.value='2026-12-17';date.dispatchEvent(new Event('change'));
       const text=byId('content').textContent;
       if(!text.includes('Download payroll review CSV')||!text.includes('Pilot Worker')||!text.includes('$27.50'))throw new Error('Wrong Thursday total');
+      const entry=dbAssignments[0];
+      entry.pay_approved=false;
+      for(const amount of [27.5,null]){
+       entry.agreed_pay=amount;renderPayroll();
+       const review=[...byId('content').querySelectorAll('button')].find(b=>b.textContent==='Review pay');
+       if(!review)throw Error('Missing checklist review');
+       review.click();
+       const form=byId('modal').querySelector('form');
+       if(!form||!form.elements.reason.required||!!form.elements.amount!==(amount===null))throw Error('Pay edit guard');
+       if(amount!==null&&!form.textContent.includes('$27.50'))throw Error('Saved amount missing');
+       closeModal();
+      }
+      entry.pay_approved=true;entry.agreed_pay=27.50;renderPayroll();
      }
      if(name==='Billing'){
       const original=client.rpc,quotes=[];
@@ -1772,10 +1785,10 @@ test('Close export respects Florida midnight, excludes canceled stops, and disti
  const context=vm.createContext({jobs:[
   {id:'thurs',status:'Completed',finished_at:'2026-12-18T04:59:59Z'},
   {id:'fri',status:'Completed',finished_at:'2026-12-18T05:00:00Z'},
-  {id:'missing',status:'Completed',scheduled_date:'2026-12-14'},
+  {id:'missing',status:'Completed',finished_at:'2026-12-14T18:00:00Z'},
   {id:'open',status:'Available',scheduled_date:'2026-12-14'},
   {id:'canceled',status:'Cancelled',finished_at:'2026-12-16T18:00:00Z'},
-  {id:'undated',status:'Completed'}],dbAssignments:[{job_id:'thurs',contractor_id:'w',status:'Accepted',pay_approved:true,agreed_pay:35}],
+  {id:'undated',status:'Completed',scheduled_date:'2026-12-17'}],dbAssignments:[{job_id:'thurs',contractor_id:'w',status:'Accepted',pay_approved:true,agreed_pay:35}],
   dbContractors:[{id:'w',name:'Jane'}],nameFor:()=>'=Example',propFor:()=>({address:'Test, FL'})});
  vm.runInContext(owner.slice(owner.indexOf('function payrollJobDate('),owner.indexOf('function payrollOpenReports('))+owner.slice(owner.indexOf('function billingCsvCell('),owner.indexOf('function billingPaymentDraftCsv(')),context);
  const range={start:'2026-12-11',end:'2026-12-17'},data=context.weeklyCloseData(range);
@@ -1792,4 +1805,25 @@ test('Finish choices require the latest activity of a currently assigned worker 
  const result=ctx.finishReviewData({id:'j'},assignments,events,[]);
  assert.equal(result.last_event,'e1');assert.equal(result.crew.length,2);
  assert.equal(result.crew[0].report,null);assert.equal(result.crew[1].report.id,'e4');
+});
+
+test('Thursday cutoff holds unconfirmed visits and moves Friday finishes into the next pay week',()=>{
+ const ctx=vm.createContext({jobs:[],dbAssignments:[],dbContractors:[{id:'w',name:'Crew'}]});
+ vm.runInContext(owner.slice(owner.indexOf('function payrollJobDate('),owner.indexOf('function openPayDay(')),ctx);
+ for(const [id,finished_at] of Object.entries({last:'2026-06-12T03:59:59.999Z',next:'2026-06-12T04:00:00Z',held:null})){
+  ctx.jobs.push({id,finished_at,scheduled_date:'2026-06-11',status:'Completed'});
+  ctx.dbAssignments.push({id,job_id:id,contractor_id:'w',status:'Accepted',pay_approved:true,agreed_pay:id==='last'?20:30});
+ }
+ const first=()=>ctx.weeklyCloseData({start:'2026-06-05',end:'2026-06-11'});
+ assert.equal(ctx.paySum(first().rows),20);
+ assert.equal(first().undated[0].id,'held');
+ assert.equal(ctx.paySum(ctx.weeklyCloseData({start:'2026-06-12',end:'2026-06-18'}).rows),30);
+ const a=ctx.dbAssignments[0];
+ assert.equal(first().rows[0].reviewable,false);
+ a.pay_approved=false;
+ assert.equal(first().rows[0].reviewable,true);
+ a.agreed_pay=null;
+ assert.equal(first().rows[0].reviewable,true);
+ ctx.dbAssignments.push({...a,id:'duplicate'});
+ assert.ok(first().rows.every(r=>!r.reviewable));
 });
