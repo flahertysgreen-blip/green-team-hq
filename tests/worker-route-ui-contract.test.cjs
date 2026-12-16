@@ -2016,3 +2016,58 @@ test('Employee invite and reset setup reject mismatched sessions, expired links 
   assert.match(a.$('status').textContent,/not linked/);
  }
 });
+
+test('Chrome employee invitation waits for owner review and opens only a linked route on recheck',t=>{
+ const {execFileSync}=require('node:child_process');
+ const chrome=['/usr/bin/google-chrome','/opt/google/chrome/chrome','/usr/lib/chromium/chromium'].find(p=>fs.existsSync(p));
+ if(!chrome)return t.skip('Chrome unavailable');
+ const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'hq-invite-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'employee.html');
+ function setupFixture(){
+  const node=id=>document.getElementById(id);
+  const visible=id=>!!node(id).getClientRects().length;
+  let linked=false,writes=0,reads=0,signout;
+  const user={id:'fixture-user'};
+  const client={
+   auth:{
+    getSession(){return {data:{session:{access_token:'fixture',user}}}},
+    getUser(){return {data:{user}}},
+    onAuthStateChange(fn){signout=()=>fn('SIGNED_OUT',null)},
+    updateUser(){writes++;return {data:{user}}},
+    signOut(){signout();return {error:null}}
+   },
+   from(table){
+    if(table==='job_assignments')reads++;
+    const q={select(){return q},eq(){return q},order(){return q},
+     maybeSingle(){return {data:linked?{id:'profile',name:'Pilot employee'}:null}},
+     range(){return {data:[]}}};
+    return q;
+   }
+  };
+  window.supabase={createClient(){return client}};
+  document.addEventListener('DOMContentLoaded',async()=>{
+   const tick=()=>new Promise(resolve=>setTimeout(resolve,20));
+   try{
+    await tick();
+    if(location.hash||!visible('resetForm')||visible('loginForm')||visible('app')||reads)throw Error('setup');
+    node('newPassword').value='fixture-value-only';
+    node('resetForm').requestSubmit();await tick();
+    if(writes!==1||reads||!visible('retryLink')||!visible('signout')||visible('app'))throw Error('review gate');
+    node('retryLink').click();await tick();
+    if(writes!==1||reads||!visible('retryLink'))throw Error('premature access');
+    linked=true;node('retryLink').click();await tick();
+    if(!reads||!visible('app')||visible('retryLink')||!node('welcome').textContent.includes('Pilot employee'))throw Error('route');
+    node('signout').click();await tick();
+    if(visible('app')||!visible('loginForm')||visible('retryLink')||node('newPassword').value)throw Error('session clearing');
+    document.body.textContent='RESULT passed';
+   }catch(err){document.body.textContent='RESULT '+err.message}
+  });
+ }
+ const fixture=inlineVisitPhotos(employee).replace(/<script src="[^"]+"><\/script>/,()=>'<script>('+setupFixture.toString()+')()</script>');
+ assert.doesNotMatch(fixture,/<script src=/);
+ fs.writeFileSync(file,fixture);
+ const url=require('node:url').pathToFileURL(file).href+'#type=invite&access_token=fixture';
+ const output=execFileSync(chrome,['--headless','--disable-background-networking','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile','--virtual-time-budget=4000','--dump-dom',url],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']});
+ assert.equal(output.match(/<body[^>]*>(RESULT [^<]*)/)?.[1],'RESULT passed');
+});
