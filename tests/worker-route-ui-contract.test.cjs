@@ -819,7 +819,7 @@ test('owner launch readiness distinguishes pending offers from accepted jobs',()
 
 test('owner startup initializes date and captures recovery URL before creating auth client',()=>{
  assert.ok(owner.indexOf('const today=')>=0 && owner.indexOf('const today=')<owner.indexOf('month=today()'));
- assert.ok(owner.indexOf('const initialRecoveryLink=')>=0 && owner.indexOf('const initialRecoveryLink=')<owner.indexOf('const client=window.supabase'));
+ assert.ok(owner.indexOf('const initialRecoveryLink=')>=0 && owner.indexOf('const initialRecoveryLink=')<owner.indexOf('window.supabase?.createClient(URL_SUPA'));
  assert.match(owner,/const recoveryLink=initialRecoveryLink/);
  assert.match(owner,/PASSWORD_RECOVERY/);
  assert.match(owner,/client\.auth\.updateUser\(\{password\}\)/);
@@ -1275,6 +1275,7 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
   let unread=[{id:'response',customer:'Pilot Customer',decision:'Approved',occurred_at:'2026-12-14T09:00:00Z'}];
   const client={from:read,rpc:(key,args)=>{
    if(key==='hq_crew_day_pairs')return {data:{}};
+   if(key==='hq_review_employee_login')return {data:{state:'pending'}};
    if(key==='hq_financial_health')return {data:{roster:rows.contractors,entries:args.last_month.startsWith('2024-12')?[{category:'Crew paid',worker_id:'w',worker_name:'Pilot Worker',day:'2024-12-31',cents:12345,memo:'Check 12'}]:[],payments:[],undated:0}};
    if(key!=='hq_estimate_alerts')return read(key);
    if(args.mark_seen==='response')unread=[];
@@ -1430,6 +1431,9 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       byId('crewProfileName').value="Pilot O'Brien";
       byId('crewProfileSave').click();await turn();
       if(!byId('content').textContent.includes("Pilot O'Brien")||rows.contractors.length!==2)throw new Error('Scheduling profile missing');
+      [...byId('content').querySelectorAll('button')].find(b=>b.textContent==='Check login').click();await turn();
+      if(!byId('employeeLinkReview')?.textContent.includes('Waiting for the employee')||byId('employeeLinkReview').querySelector('button'))throw Error('Pending invite allowed');
+      closeModal();
      }
      if(name==='Payroll'){
       const date=byId('content').querySelector('input[type="date"]');
@@ -1960,4 +1964,55 @@ test('Crew pairing is one way and checks the proposed day after adding or replac
  b.status='Offered';assert.equal(ctx.crewDayIssues(day)[0].blocked,false);
  b.status='Declined';assert.equal(ctx.crewDayIssues(day)[0].blocked,true);
  b.status='Accepted';ctx.jobs[1].status='Cancelled';assert.equal(ctx.crewDayIssues(day)[0].blocked,true);
+});
+
+test('Owner landing sends only invite fragments to the same employee portal before starting auth',()=>{
+ const src=owner.slice(owner.indexOf('const crewInvite='),owner.indexOf('const today='));
+ for(const type of ['invite','recovery','signup','']){
+  const hash='#type='+type+'&access_token=fake',redirects=[];
+  let created=0;
+  vm.runInNewContext(src,{URL_SUPA:'stage',PUBLIC_KEY:'fixture',URLSearchParams,window:{
+   location:{hash,replace:s=>redirects.push(s)},supabase:{createClient:()=>{created++}}}});
+  assert.deepEqual(redirects,type==='invite'?['/employee.html'+hash]:[]);
+  assert.equal(created,type==='invite'?0:1);
+ }
+});
+
+test('Employee invite and reset setup reject mismatched sessions, expired links and switched identities',async()=>{
+ async function run(hash,token,user='u'){
+  const nodes={},events={},updates=[];
+  const $=id=>nodes[id]??={value:'',textContent:'',addEventListener:(k,f)=>events[id+':'+k]=f,
+   classList:{hidden:true,add(){this.hidden=true},remove(){this.hidden=false},toggle(k,on){this.hidden=on}}};
+  let current=user,auth;
+  const db={auth:{onAuthStateChange(f){auth=f},getSession(){return {data:{session:{access_token:token,user:{id:'u'}}}}},
+   getUser(){return {data:{user:{id:current}}}},updateUser(){updates.push(current);return {data:{}}}},
+   from(){return {select(){return this},eq(){return this},maybeSingle(){return {data:null}}}}};
+  const ctx=vm.createContext({window:{location:{hash,search:'',pathname:'/employee.html'},history:{replaceState(){}},supabase:{createClient:()=>db},addEventListener(){}},
+   document:{getElementById:$,addEventListener(){}},navigator:{onLine:true},URLSearchParams,setTimeout});
+  vm.runInContext(employee.split('<script>')[1].split('</script>')[0],ctx);
+  await new Promise(r=>setImmediate(r));
+  assert.equal(vm.runInContext('callback.token',ctx),null);
+  const submit=async()=>{
+   $('newPassword').value='fixture-only-value';
+   await events['resetForm:submit']({preventDefault(){},currentTarget:{querySelector:()=>({})}});
+  };
+  return {$,submit,updates,switchUser:()=>{current='other';auth('SIGNED_IN',{user:{id:'other'}})}};
+ }
+ for(const hash of ['#type=invite','#type=invite&access_token=other','#type=invite&error=expired&access_token=matched','#type=recovery&access_token=old']){
+  const a=await run(hash,'matched');
+  assert.match(a.$('status').textContent,/expired or invalid/);
+  await a.submit();assert.equal(a.updates.length,0);
+ }
+ const wrong=await run('#type=invite&access_token=matched','matched','different');
+ await wrong.submit();assert.equal(wrong.updates.length,0);
+ const changed=await run('#type=invite&access_token=matched','matched');
+ changed.switchUser();await changed.submit();assert.equal(changed.updates.length,0);
+ for(const type of ['invite','recovery']){
+  const a=await run('#type='+type+'&access_token=matched','matched');
+  assert.equal(a.$('resetForm').classList.hidden,false);
+  assert.equal(a.$('loginForm').classList.hidden,true);
+  assert.equal(a.$('app').classList.hidden,true);
+  await a.submit();await a.submit();assert.deepEqual(a.updates,['u']);
+  assert.match(a.$('status').textContent,/not linked/);
+ }
 });
