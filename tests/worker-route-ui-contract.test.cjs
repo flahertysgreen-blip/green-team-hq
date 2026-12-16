@@ -1305,8 +1305,22 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       if(!byId('modal').querySelector('form [name="amount"]'))throw Error('Estimate shortcut failed');
       closeModal();
       const prior=jobs;
-      jobs=[rows.jobs[0],...Array.from({length:5},(_,i)=>({...rows.jobs[0],id:'rain'+i,status:'Available'}))];
-      month='2026-12';chosen='2026-12-01';renderCalendar();
+      jobs=[rows.jobs[0],...Array.from({length:5},(_,i)=>({...rows.jobs[0],id:'rain'+i,status:'Available',finished_at:null}))];
+      month='2026-12';chosen='2026-12-17';renderCalendar();
+      const finishes=[...byId('content').querySelectorAll('button')].filter(b=>b.textContent==='Confirm finish');
+      if(finishes.length!==5)throw Error('Finish eligibility');
+      finishes[0].click();
+      const finishForm=byId('modal').querySelector('form');
+      if(!finishForm.querySelector('button').disabled||finishForm.elements.verified.checked)throw Error('Missing time allowed');
+      finishForm.elements.local.value='2026-01-08T23:59:59';
+      finishForm.elements.local.dispatchEvent(new Event('input'));
+      if(!byId('finishPreview').textContent.includes('Different pay week')||!byId('finishPreview').textContent.includes('Jan 8, 2026'))throw Error('Thursday cutoff');
+      finishForm.elements.verified.checked=true;
+      finishForm.elements.local.value='2026-01-09T00:00:00';
+      finishForm.elements.local.dispatchEvent(new Event('input'));
+      if(finishForm.elements.verified.checked||!byId('finishPreview').textContent.includes('Jan 15, 2026'))throw Error('Friday cutoff');
+      closeModal();
+      chosen='2026-12-01';renderCalendar();
       const cells=document.querySelectorAll('.grid .day'),start=cells[16],end=cells[17];
       const drag=(el,type)=>el.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:new DataTransfer()}));
       if(start.querySelectorAll('.event[draggable=true]').length!==5)throw new Error('Calendar drag eligibility');
@@ -1769,4 +1783,13 @@ test('Close export respects Florida midnight, excludes canceled stops, and disti
  const csv=context.weeklyPayCsv(range,data);
  assert.match(csv,/35.00","35.00","Included"/);assert.match(csv,/"'=Example"/);
  assert.match(csv,/Missing assignment/);assert.match(csv,/Open visit/);assert.doesNotMatch(csv,/"fri"|"canceled"/);
+});
+test('Finish choices require the latest activity of a currently assigned worker on this job',()=>{
+ const src=owner.slice(owner.indexOf('function finishReviewData('),owner.indexOf('function finishCloseDay('));
+ const ctx=vm.createContext({});vm.runInContext(src,ctx);
+ const events=['other','prior','a','a','b','c'].map((contractor_id,i)=>({id:'e'+i,job_id:i?'j':'k',contractor_id,event_type:i===2?'started':'completed'}));
+ const assignments=['a','b','c'].map(contractor_id=>({job_id:'j',contractor_id,status:contractor_id==='c'?'Offered':'Accepted'}));
+ const result=ctx.finishReviewData({id:'j'},assignments,events,[]);
+ assert.equal(result.last_event,'e1');assert.equal(result.crew.length,2);
+ assert.equal(result.crew[0].report,null);assert.equal(result.crew[1].report.id,'e4');
 });
