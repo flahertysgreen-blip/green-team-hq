@@ -958,7 +958,7 @@ test('payroll hides totals on load failure and flags unassigned completed work',
  assert.match(panel.innerHTML,/Review before payroll.*Test yard/);
  ctx.assignmentDemo.a={people:{Draft:{pay:999,approved:true}}};
  ctx.dbContractors=[{id:'crew-one',name:'Alex'},{id:'crew-two',name:'Alex'}];
- ctx.dbAssignments=['crew-one','crew-two'].map((id,i)=>({job_id:'a',contractor_id:id,agreed_pay:i?15:25,pay_approved:true}));
+ ctx.dbAssignments=['crew-one','crew-two'].map((id,i)=>({job_id:'a',contractor_id:id,status:'Accepted',agreed_pay:i?15:25,pay_approved:true}));
  ctx.renderPayroll();
  assert.match(panel.innerHTML,/<b>40<\/b>/);
  assert.match(panel.innerHTML,/Alex · crew-one/);
@@ -1402,7 +1402,7 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       const date=byId('content').querySelector('input[type="date"]');
       date.value='2026-12-17';date.dispatchEvent(new Event('change'));
       const text=byId('content').textContent;
-      if(!text.includes('Pilot Worker')||!text.includes('$27.50'))throw new Error('Wrong Thursday total');
+      if(!text.includes('Download payroll review CSV')||!text.includes('Pilot Worker')||!text.includes('$27.50'))throw new Error('Wrong Thursday total');
      }
      if(name==='Billing'){
       const original=client.rpc,quotes=[];
@@ -1737,4 +1737,36 @@ test('Account forecast counts shared monthly prices once and handles split labor
  assert.equal(run().sales,6000);assert.ok(run().left<0);
  data.prices.push({...data.prices[0]});assert.equal(run().left,null);
  data.prices=[];assert.equal(run().percent,null);assert.match(ctx.forecastCsv([run()]),/Missing price/);
+});
+
+test('Thursday worksheet holds duplicate pay, missing statuses and offers while retaining split crews',()=>{
+ const ctx=vm.createContext({});
+ vm.runInContext(owner.slice(owner.indexOf('function weeklyPayRows('),owner.indexOf('function weeklyCloseData(')),ctx);
+ const a={job_id:'one',contractor_id:'crew1',status:'Assigned',agreed_pay:'25.75',pay_approved:true};
+ const run=rows=>ctx.weeklyPayRows([{id:'one'},{id:'two'}],rows,new Map());
+ const b={...a,contractor_id:'crew2',agreed_pay:15.10,status:'Accepted'};
+ assert.equal(ctx.paySum(run([a,b])),40.85);
+ const held=run([a,b,{...a},{...a,job_id:'two'}]);
+ assert.equal(ctx.paySum(held),40.85);assert.match(held[0].reason,/Duplicate/);assert.match(held[2].reason,/Duplicate/);
+ for(const status of ['Offered','Pending','Declined','Withdrawn',null,undefined]){
+  assert.equal(ctx.paySum(run([{...a,status}])),0);
+ }
+ for(const agreed_pay of [null,'','bad',-1,2.123])assert.equal(ctx.paySum(run([{...a,agreed_pay}])),0);
+ assert.equal(ctx.paySum(run([{...a,pay_approved:false}])),0);
+});
+test('Close export respects Florida midnight, excludes canceled stops, and distinguishes missing crew from open work',()=>{
+ const context=vm.createContext({jobs:[
+  {id:'thurs',status:'Completed',finished_at:'2026-12-18T04:59:59Z'},
+  {id:'fri',status:'Completed',finished_at:'2026-12-18T05:00:00Z'},
+  {id:'missing',status:'Completed',scheduled_date:'2026-12-14'},
+  {id:'open',status:'Available',scheduled_date:'2026-12-14'},
+  {id:'canceled',status:'Cancelled',finished_at:'2026-12-16T18:00:00Z'},
+  {id:'undated',status:'Completed'}],dbAssignments:[{job_id:'thurs',contractor_id:'w',status:'Accepted',pay_approved:true,agreed_pay:35}],
+  dbContractors:[{id:'w',name:'Jane'}],nameFor:()=>'=Example',propFor:()=>({address:'Test, FL'})});
+ vm.runInContext(owner.slice(owner.indexOf('function payrollJobDate('),owner.indexOf('function payrollOpenReports('))+owner.slice(owner.indexOf('function billingCsvCell('),owner.indexOf('function billingPaymentDraftCsv(')),context);
+ const range={start:'2026-12-11',end:'2026-12-17'},data=context.weeklyCloseData(range);
+ assert.equal(data.completed.length,2);assert.equal(data.missing.length,1);assert.equal(data.open.length,1);assert.equal(data.undated.length,1);
+ const csv=context.weeklyPayCsv(range,data);
+ assert.match(csv,/35.00","35.00","Included"/);assert.match(csv,/"'=Example"/);
+ assert.match(csv,/Missing assignment/);assert.match(csv,/Open visit/);assert.doesNotMatch(csv,/"fri"|"canceled"/);
 });
