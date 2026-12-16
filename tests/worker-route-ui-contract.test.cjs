@@ -1274,6 +1274,7 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
   }
   let unread=[{id:'response',customer:'Pilot Customer',decision:'Approved',occurred_at:'2026-12-14T09:00:00Z'}];
   const client={from:read,rpc:(key,args)=>{
+   if(key==='hq_crew_day_pairs')return {data:{}};
    if(key==='hq_financial_health')return {data:{roster:rows.contractors,entries:args.last_month.startsWith('2024-12')?[{category:'Crew paid',worker_id:'w',worker_name:'Pilot Worker',day:'2024-12-31',cents:12345,memo:'Check 12'}]:[],payments:[],undated:0}};
    if(key!=='hq_estimate_alerts')return read(key);
    if(args.mark_seen==='response')unread=[];
@@ -1942,4 +1943,21 @@ test('Crew monthly totals match annual cents and individual exports isolate refe
  assert.doesNotMatch(detail,/Private/);
  assert.ok(detail.includes('"\'=1+1"')&&detail.includes('"Check ""7"", cash"'));
  assert.ok(ctx.annualCrewCsv(report,2024,3).includes('"13.55","0.00","13.00","0.55",""'));
+});
+
+test('Crew pairing is one way and checks the proposed day after adding or replacing stops',()=>{
+ const day='2026-12-17',ctx=vm.createContext({alert:()=>{},dbContractors:[{id:'a',name:'A',requiredWorker:'b'},{id:'b',name:'B'}],
+ jobs:[1,2,3].map(id=>({id,scheduled_date:id===3?'2026-12-18':day})),dbAssignments:[]});
+ vm.runInContext(owner.slice(owner.indexOf('function crewDayIssues('),owner.indexOf('function dispatchDaySummary(')),ctx);
+ const a={job_id:1,contractor_id:'a',status:'Offered'},b={job_id:2,contractor_id:'b',status:'Accepted'};
+ assert.equal(ctx.checkCrewDay(day,[],[a]),false);
+ assert.equal(ctx.checkCrewDay(day,[],[b]),true);
+ assert.equal(ctx.checkCrewDay(day,[],[a,{...b,job_id:3}]),false);
+ assert.equal(ctx.checkCrewDay(day,[],[a,{...b,job_id:1}]),true);
+ ctx.dbAssignments=[a,b];
+ assert.equal(ctx.crewDayIssues(day).length,0);
+ assert.equal(ctx.checkCrewDay(day,[2],[]),false);
+ b.status='Offered';assert.equal(ctx.crewDayIssues(day)[0].blocked,false);
+ b.status='Declined';assert.equal(ctx.crewDayIssues(day)[0].blocked,true);
+ b.status='Accepted';ctx.jobs[1].status='Cancelled';assert.equal(ctx.crewDayIssues(day)[0].blocked,true);
 });
