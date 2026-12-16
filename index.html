@@ -1310,6 +1310,7 @@ function reviewFinish(id){
  ${crew.length?crew.map(c=>`<p>${safe(c.name)} · ${c.report?safe(visitTime(c.report.created_at)):'No completion report'}</p>`).join(''):'<p class="error">No confirmed crew. This visit will have no approved earnings until assignments and pay are verified.</p>'}
  </div>
  <label class="wide">Use finish time from<select name="source">
+ ${choices.length>1?'<option value="choose" disabled selected>Choose the actual job finish</option>':''}
  ${choices.map(c=>`<option value="${safe(c.report.id)}">${safe(c.name)} · ${safe(visitTime(c.report.created_at))}</option>`).join('')}
  <option value="">Enter actual time manually</option></select></label>
  <label class="wide" id="manualFinish">Actual service finish · Eastern time<input type="datetime-local" name="local" step="1" required></label>
@@ -1319,6 +1320,11 @@ function reviewFinish(id){
  <button class="primary wide">Confirm finish</button></form>`);
  const form=$('modal').querySelector('form'),{source,local,verified}=form.elements,button=form.querySelector('button');
  function preview(){
+  if(source.value==='choose'){
+   local.disabled=true;$('manualFinish').style.display='none';
+   $('finishPreview').textContent='Multiple crew reports. Select when the whole job was finished or enter the time manually.';
+   button.disabled=true;return;
+  }
   const report=choices.find(c=>c.report.id===source.value)?.report;
   local.disabled=!!report;$('manualFinish').style.display=report?'none':'';
   const day=report?payrollJobDate({finished_at:report.created_at}):local.value.slice(0,10);
@@ -1326,7 +1332,7 @@ function reviewFinish(id){
    $('finishPreview').textContent='Choose the actual finish date and time, up to today.';button.disabled=true;return;
   }
   const close=finishCloseDay(day);
-  $('finishPreview').textContent='Service date · '+payrollDateLabel(day)+' · Thursday close · '+payrollDateLabel(close)+(j.scheduled_date&&close!==finishCloseDay(j.scheduled_date)?' · Different pay week from scheduled date.':'');
+  $('finishPreview').textContent='Service date · '+payrollDateLabel(day)+' · Thursday close · '+payrollDateLabel(close)+' · Friday payday if approved · '+payrollDateLabel(dateAdd(close,1))+(j.scheduled_date&&close!==finishCloseDay(j.scheduled_date)?' · Different pay week from scheduled date.':'');
   button.disabled=false;return day;
  }
  source.onchange=local.oninput=()=>{verified.checked=false;preview()};preview();
@@ -2802,23 +2808,27 @@ function payrollOpenReports(range){
  const assigned=new Set(dbAssignments.filter(a=>['accepted','assigned'].includes(String(a.status).trim().toLowerCase())).map(a=>a.job_id+'|'+a.contractor_id));
  const seen=new Set(),reports=new Map();
  const within=date=>date>=range.start&&date<=range.end;
- // Activity is loaded newest first. Only the current worker's latest event counts.
+ // Keep all current reports together when a crew crosses the Thursday cutoff.
  for(const event of crewActivity){
   const job=open.get(event.job_id),key=event.job_id+'|'+event.contractor_id;
   if(!job||!assigned.has(key)||seen.has(key))continue;
   seen.add(key);
   if(event.event_type!=='completed')continue;
   const day=payrollJobDate({finished_at:event.created_at});
-  if(!within(day)&&!within(job.scheduled_date))continue;
   if(!reports.has(job.id))reports.set(job.id,[]);
   const worker=dbContractors.find(c=>c.id===event.contractor_id);
-  reports.get(job.id).push(safe(worker?.name||event.contractor_id)+' · reported '+safe(day||'date unknown'));
+  reports.get(job.id).push({name:worker?.name||event.contractor_id,day,time:event.created_at});
  }
- if(!reports.size)return '';
- return '<div class="card error"><b>Crew reported completion · '+reports.size+(reports.size===1?' open job':' open jobs')+'</b><p>These jobs are excluded from payroll. Verify all crew work and the date before marking a job Completed. Without a completion timestamp, payroll uses the scheduled date.</p>'+
- [...reports].map(([id,workers])=>{
+ const relevant=[...reports].filter(([id,list])=>within(open.get(id).scheduled_date)||list.some(r=>within(r.day)));
+ if(!relevant.length)return '';
+ return '<div class="card error"><b>Crew reported completion · '+relevant.length+(relevant.length===1?' open job':' open jobs')+'</b><p>These jobs are on hold. Confirm when the entire job was finished. The confirmed Eastern finish time determines the pay week. Pay also requires approval.</p>'+
+ relevant.map(([id,list])=>{
   const j=open.get(id);
-  return '<p><b>'+safe(nameFor(propFor(j)))+' · '+safe(j.service_type)+'</b> · scheduled '+safe(j.scheduled_date)+'<br>'+workers.join('<br>')+` <button onclick="reviewFinish('${safe(id)}')">Confirm finish</button></p>`;
+  const split=new Set(list.filter(r=>r.day).map(r=>finishCloseDay(r.day))).size>1;
+  const lines=list.map(r=>safe(r.name)+' · reported '+safe(visitTime(r.time))+
+   (r.day?' · Friday payday if confirmed and approved · '+safe(payrollDateLabel(dateAdd(finishCloseDay(r.day),1))):' · Verify time')).join('<br>');
+  return '<p><b>'+safe(nameFor(propFor(j)))+' · '+safe(j.service_type)+'</b> · scheduled '+safe(j.scheduled_date)+'<br>'+
+   (split?'<strong>Reports fall in different pay weeks.</strong><br>':'')+lines+` <button onclick="reviewFinish('${safe(id)}')">Confirm finish</button></p>`;
  }).join('')+'</div>';
 }
 function payReviewNotice(visits){
