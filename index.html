@@ -1868,6 +1868,9 @@ async function loadRealAssignments(){
     show('Owner assignment pay is incomplete. Refresh before scheduling or approving pay.',true);
     return false;
   }
+  const pairs=await client.rpc('hq_crew_day_pairs');
+  if(pairs.error||!pairs.data){show('Refresh crew scheduling rules before assigning work.',true);return false}
+  for(const c of contractorRows)c.requiredWorker=pairs.data[c.id]||null;
   prepareRosterLabels(contractorRows);
   dbContractors=contractorRows;dbAssignments=(a.data||[]).map(row=>({...row,agreed_pay:payById.get(row.id)?.agreed_pay??null,pay_approved:!!payById.get(row.id)?.pay_approved}));
   // Only show server-saved assignments. The old browser-only sandbox is never uploaded automatically.
@@ -1936,6 +1939,8 @@ async function assignmentSave(id){
     const old=(prior||[]).find(x=>x.contractor_id===row.contractor_id);
     return old&&(['accepted','assigned'].includes(String(old.status||'').toLowerCase())||old.accepted_at);
   })){if(note)note.textContent='Accepted or assigned worker pay changes require separate review. No changes saved.';return}
+  const proposed=wanted.map(w=>prior.find(p=>p.contractor_id===w.contractor_id)||w);
+  if((removed.length||proposed.some(a=>!a.id))&&!checkCrewDay(jobs.find(j=>j.id===id)?.scheduled_date,[id],proposed))return;
   if(note)note.textContent='Saving…';
   for(const row of changes){
     const old=(prior||[]).find(x=>x.contractor_id===row.contractor_id);
@@ -2057,6 +2062,7 @@ async function dispatchAssignUnassigned(){
     return alert('Assignments changed or could not be rechecked. Nothing saved. Review and reselect stops.');
   }
   const rows=chosen.flatMap(j=>selected.map(name=>({job_id:j.id,contractor_id:dbContractors.find(c=>c.name===name).id,status:'Offered',agreed_pay:null,pay_approved:false})));
+  if(!checkCrewDay(day,[],rows))return;
   const {error}=await client.from('job_assignments').insert(rows);
   if(error){await loadRealAssignments();dispatchSelectedJobs=[];renderAssignments();return alert('Dispatch save failed. Refresh and verify before retrying: '+error.message)}
   const reloaded=await loadRealAssignments();dispatchSelectedJobs=[];dispatchCrewSelection=[];renderAssignments();
@@ -2086,6 +2092,7 @@ async function dispatchReplaceWorker(jobId,oldId,newId){
     return alert('This assignment has acceptance or pay history. Review it individually; quick replacement is disabled.');
   if((latest||[]).some(a=>a.contractor_id===newId))return alert('That worker is already on this job.');
   if(!confirm('Replace '+(dbContractors.find(c=>c.id===oldId)?.name||'the worker')+' with '+newWorker.name+' on '+job.scheduled_date+' for this job only? No pay or other dates will change.'))return;
+  if(!checkCrewDay(job.scheduled_date,[jobId],[...latest.filter(a=>a.id!==old.id).map(a=>({...a,job_id:jobId})),{job_id:jobId,contractor_id:newId,status:'Offered'}]))return;
   const {data:inserted,error:insertError}=await client.from('job_assignments').insert({job_id:jobId,contractor_id:newId,status:'Offered',agreed_pay:null,pay_approved:false}).select('id').single();
   if(insertError)return alert('Replacement not saved: '+insertError.message);
   const {data:removed,error:deleteError}=await client.from('job_assignments').delete().eq('id',old.id).eq('status',old.status).is('accepted_at',null).is('agreed_pay',null).eq('pay_approved',false).select('id');
@@ -2113,6 +2120,30 @@ async function dispatchRefreshAssignments(){
   if(!ok)return alert('Could not refresh assignments. Please try again.');
   renderAssignments();
 }
+function crewDayIssues(day,replace=[],added=[]){
+ const stops=new Set(jobs.filter(j=>j.scheduled_date===day&&!['cancelled','canceled'].includes(String(j.status).trim().toLowerCase())).map(j=>j.id));
+ const scheduled=new Set(),confirmed=new Set();
+ for(const a of [...dbAssignments.filter(x=>!replace.includes(x.job_id)),...added]){
+  if(!stops.has(a.job_id))continue;
+  const state=String(a.status).trim().toLowerCase();
+  if(['assigned','accepted'].includes(state))confirmed.add(a.contractor_id);
+  if(['assigned','accepted','offered','pending'].includes(state))scheduled.add(a.contractor_id);
+ }
+ const issues=[];
+ for(const c of dbContractors){
+  if(!c.requiredWorker||!scheduled.has(c.id))continue;
+  const partner=dbContractors.find(x=>x.id===c.requiredWorker);
+  if(partner&&confirmed.has(partner.id))continue;
+  const blocked=!partner||!scheduled.has(partner.id);
+  issues.push({id:c.id,blocked,message:blocked?c.name+' needs '+(partner?.name||'an active paired worker')+' scheduled on '+day+'.':partner.name+' has not confirmed work on '+day+' yet. Check before dispatching '+c.name+'.'});
+ }
+ return issues;
+}
+function checkCrewDay(day,replace,added){
+ const problem=crewDayIssues(day,replace,added).find(x=>x.blocked);
+ if(problem){alert(problem.message+' No changes saved.');return false}
+ return true;
+}
 function dispatchDaySummary(){
   const dayJobs=jobs.filter(j=>j.scheduled_date===assignmentDate);
   const counts={unassigned:0,offered:0,accepted:0,other:0};
@@ -2123,7 +2154,7 @@ function dispatchDaySummary(){
     else if(assigned.some(a=>String(a.status||'').toLowerCase()==='offered'))counts.offered++;
     else counts.other++;
   }
-  return `<div class="card"><h3>Dispatch overview · ${safe(assignmentDate)}</h3><div class="tools"><span><b>${dayJobs.length}</b> scheduled jobs</span><span><b>${counts.unassigned}</b> unassigned</span><span><b>${counts.offered}</b> offered</span><span><b>${counts.accepted}</b> accepted</span>${counts.other?`<span><b>${counts.other}</b> other status</span>`:''}</div><p class="muted">Counts are per job, not per worker. Offered assignments are not confirmations of availability. Refresh before dispatching if other managers may have made changes.</p></div>`;
+  return `<div class="card"><h3>Dispatch overview · ${safe(assignmentDate)}</h3>${crewDayIssues(assignmentDate).map(x=>`<p class="error">${safe(x.message)}</p>`).join('')}<div class="tools"><span><b>${dayJobs.length}</b> scheduled jobs</span><span><b>${counts.unassigned}</b> unassigned</span><span><b>${counts.offered}</b> offered</span><span><b>${counts.accepted}</b> accepted</span>${counts.other?`<span><b>${counts.other}</b> other status</span>`:''}</div><p class="muted">Counts are per job, not per worker. Offered assignments are not confirmations of availability. Refresh before dispatching if other managers may have made changes.</p></div>`;
 }
 function dispatchAreaKey(j){
  const p=propFor(j)||{};
