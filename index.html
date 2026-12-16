@@ -202,6 +202,43 @@ function crewCashReview(r,money){
  ${weeks.map(w=>`<div class="row"><span><b>${payrollDateLabel(w.day)} · ${money(w.approved)}</b><br><small>${w.held} pay entries held · ${w.missing} visits missing crew · ${w.open} open visits</small></span><button data-pay-close="${w.close}">Review Thursday · ${payrollDateLabel(w.close)}</button></div>`).join('')}
  <small>Grouped by Friday payday, including work from the prior month. Payments are grouped by the date recorded. A difference does not establish a balance owed. Only recorded payments reduce cash surplus.</small></section>`;
 }
+function invoiceAging(invoices,asOf){
+ const active=invoices.filter(i=>!['draft','void','voided','canceled','cancelled'].includes(String(i.status).trim().toLowerCase()));
+ const counts=new Map(),review=[],open=[],buckets=[0,0,0,0,0];
+ for(const i of active)if(i.job_id)counts.set(i.job_id,(counts.get(i.job_id)||0)+1);
+ for(const i of active){
+  const status=String(i.status).trim().toLowerCase();
+  if(status==='paid')continue;
+  const hold=reason=>review.push({i,reason});
+  if(i.paid_at){hold('Payment date conflicts with status');continue}
+  if(!['sent','open','unpaid','overdue','past due','issued'].includes(status)){hold('Verify status and remaining balance');continue}
+  if(i.job_id&&counts.get(i.job_id)>1){hold('Multiple invoices for one visit');continue}
+  const n=Number(i.amount)*100,cents=Math.round(n);
+  if(i.amount==null||!String(i.amount).trim()||!Number.isSafeInteger(cents)||n<0||Math.abs(n-cents)>0.000001){hold('Check amount');continue}
+  if(!cents)continue;
+  const due=i.due_date;
+  if(due!=null&&(!/^\d{4}-\d{2}-\d{2}$/.test(due)||!Number.isFinite(Date.parse(due))||new Date(due).toISOString().slice(0,10)!==due)){hold('Check due date');continue}
+  const days=due==null?null:(Date.parse(asOf)-Date.parse(due))/86400000;
+  const group=days==null?4:days<=0?0:days<=30?1:days<=60?2:3;
+  buckets[group]+=cents;open.push({i,days,cents});
+ }
+ open.sort((a,b)=>(b.days??-Infinity)-(a.days??-Infinity));
+ return {open,review,buckets,total:buckets.reduce((a,b)=>a+b,0),late:buckets[1]+buckets[2]+buckets[3]};
+}
+function invoiceAgingPanel(){
+ if(!billingLoaded)return '<div class="card error">Invoice history unavailable. Refresh before reviewing open invoices.</div>';
+ const day=today(),{open,review,buckets,total,late}=invoiceAging(billingInvoices,day);
+ const names=new Map(customers.map(c=>[c.id,c.name]));
+ const label=i=>safe(names.get(i.customer_id)||'Unknown customer')+' · #'+safe(String(i.id).slice(0,8));
+ const money=c=>billingMoney(c/100);
+ return `<section class="card" id="invoiceAging"><h3>Open HQ invoices · ${safe(day)}</h3>
+ <p>Current snapshot across all months, independent of the chart. Full invoice amounts are shown separately from cash. Check outside payments before following up.</p>
+ <div class="row"><b>${open.length} open · ${money(total)}</b><b>Past due · ${money(late)}</b></div>
+ ${open.length?`<div class="tools">${['Due today or later','1–30 days late','31–60 days late','61+ days late','No due date'].map((title,k)=>`<div><small>${title}</small><br><b>${money(buckets[k])}</b></div>`).join('')}</div>
+ <details><summary>View invoices by due date</summary>${open.map(({i,days,cents})=>`<div class="row"><span>${label(i)}<br><small>${days==null?'No due date':'Due '+safe(i.due_date)}${days>0?' · '+days+' days late':''}</small></span><b>${money(cents)}</b></div>`).join('')}</details>`:''}
+ ${review.length?`<details><summary class="error">Review ${review.length} excluded invoices</summary>${review.map(({i,reason})=>`<p>${label(i)} · ${safe(i.status)} · ${safe(reason)}</p>`).join('')}</details>`:''}
+ </section>`;
+}
 async function renderFinance(entry=null){
  if(!ownerVerified||tab!=='finance')return;
  const request=++financeRequest,epoch=ownerEpoch,end=financeEnd||today().slice(0,7);
@@ -243,7 +280,7 @@ async function renderFinance(entry=null){
   content.innerHTML=`<div class="row"><h2>Financial health · Staging</h2><div class="tools"><button class="primary" id="addCash">+ Record payment or cost</button><button id="cashExport">Download CSV</button></div></div>
   <p>Cash view of recorded operations. Includes dated HQ invoice payments and manual entries. Excludes estimates, unpaid invoices, drafts and unrecorded costs. No automatic Lawn Buddy or bank imports. This is not an accounting profit statement.</p>
   ${data.undated?`<p class="error">${data.undated} invoices marked paid have no payment date and are excluded.</p>`:''}
-  <div class="card" id="financeDetail"></div><div class="card" id="accountForecast"></div>
+  <div class="card" id="financeDetail"></div>${invoiceAgingPanel()}<div class="card" id="accountForecast"></div>
   <div class="card"><div class="row"><h3>12 months · Select a month for details</h3><label>Through <input type="month" id="cashEnd" value="${end}" max="${today().slice(0,7)}"></label></div>
   <p>Payroll compares approved Friday pay with recorded crew payments. Select a month to review differences.</p>
   ${rows[0].payroll?.undated?`<p class="error">${rows[0].payroll.undated} completed visits across all dates cannot be assigned to a payday until you confirm the finish time.</p>`:''}
