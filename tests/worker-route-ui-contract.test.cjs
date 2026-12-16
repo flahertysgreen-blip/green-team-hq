@@ -1520,6 +1520,10 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
     if(!byId('scenarioResult').textContent.includes('50.0%')||!byId('scenarioResult').textContent.includes('$250.00'))throw Error('Target margin');
     closeModal();
     byId('addCash').click();if(!byId('modal').querySelector('[name="category"]'))throw Error('Cash entry');closeModal();
+    const jump=byId('financeDetail').querySelector('[data-pay-close]');
+    if(!jump)throw Error('Friday payroll missing');
+    jump.click();
+    if(tab!=='payroll'||payPeriodEnd!==jump.dataset.payClose||!byId('content').textContent.includes('Thursday checklist'))throw Error('Wrong payroll week');
     byId('logout').click();await turn();
     if(byId('workspace').getClientRects().length||byId('content').textContent||errors.length)throw new Error('Sign-out '+errors.join(' '));
     document.body.textContent='RESULT verified';
@@ -1844,4 +1848,24 @@ test('Thursday cutoff holds unconfirmed visits and moves Friday finishes into th
  assert.equal(first().rows[0].reviewable,true);
  ctx.dbAssignments.push({...a,id:'duplicate'});
  assert.ok(first().rows.every(r=>!r.reviewable));
+});
+
+test('Friday payroll comparison spans year end, excludes holds and preserves recorded cash',()=>{
+ const ctx=vm.createContext({assignmentReady:true,safe:String,payrollDateLabel:String,dbContractors:[],
+  jobs:['2027-01-01T04:59:59Z','2027-01-01T05:00:00Z',null].map((finished_at,id)=>({id,finished_at,status:'Completed'})),
+  dbAssignments:[0,1,2].map(job_id=>({job_id,contractor_id:'w',status:'Accepted',agreed_pay:25.50,pay_approved:job_id!==1}))});
+ const line=start=>owner.split('\n').find(s=>s.startsWith(start));
+ vm.runInContext([line('const dateAdd='),line('function dayOfDate('),line('function payrollPeriodForPayday('),
+  owner.slice(owner.indexOf('function payrollJobDate('),owner.indexOf('function openPayDay(')),
+  owner.slice(owner.indexOf('function monthPaydays('),owner.indexOf('async function renderFinance('))].join('\n'),ctx);
+ const jan=ctx.monthPaydays('2027-01');
+ assert.equal(jan.length,5);assert.equal(jan[0].close,'2026-12-31');assert.equal(jan[0].approved,2550);
+ assert.equal(jan[1].held,1);assert.equal(jan[1].approved,0);assert.equal(jan[0].undated,1);
+ assert.equal(ctx.monthPaydays('2026-12').reduce((n,w)=>n+w.approved,0),0);
+ const r=Object.freeze({month:'2027-01',crew:500,net:9000});
+ assert.match(ctx.crewCashReview(r,String),/exceeds recorded crew payments by 2050/);
+ assert.match(ctx.crewCashReview({...r,crew:3000},String),/exceed approved pay by 450/);
+ assert.doesNotMatch(ctx.crewCashReview({...r,crew:2550},String),/exceed/);
+ ctx.assignmentReady=false;
+ assert.doesNotMatch(ctx.crewCashReview(r,String),/data-pay-close/);
 });
