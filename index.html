@@ -156,20 +156,44 @@ function financeEntry(end){
   form.querySelector('button').disabled=false;
  };
 }
-function monthPaydays(month){
+function monthPaydays(month,dates){
  const first=month+'-01',weeks=[];
  for(let day=dateAdd(first,(5-dayOfDate(first)+7)%7);day.startsWith(month);day=dateAdd(day,7)){
-  const range=payrollPeriodForPayday(day),data=weeklyCloseData(range);
+  const range=payrollPeriodForPayday(day),data=weeklyCloseData(range,dates);
   weeks.push({day,close:range.end,approved:Math.round(paySum(data.rows)*100),
    held:data.rows.filter(r=>!r.approved).length,missing:data.missing.length,open:data.open.length,undated:data.undated.length});
  }
  return weeks;
 }
+function cashPayroll(r,dates){
+ if(!assignmentReady)return null;
+ const weeks=monthPaydays(r.month,dates);
+ const sum=key=>weeks.reduce((n,w)=>n+w[key],0);
+ const total=sum('approved'),gap=total-r.crew,held=sum('held'),missing=sum('missing');
+ return {weeks,total,gap,held,missing,undated:weeks[0].undated};
+}
+function payrollFlag(p,money){
+ if(!p)return 'Unavailable';
+ const notes=[];
+ if(p.gap)notes.push(money(Math.abs(p.gap))+(p.gap>0?' more approved':' more recorded'));
+ if(p.held)notes.push(p.held+' held');
+ if(p.missing)notes.push(p.missing+' missing crew');
+ return notes.join(' · ')||(p.total?'Amounts match':'—');
+}
+function cashReportCsv(rows){
+ const header='Month,Receipts,Refunds,Crew paid,Other costs,Net cash,Cash margin %,Coverage,Approved Friday pay,Approved minus recorded,Held pay entries,Visits missing crew,Payroll review,Unconfirmed finishes (all dates shown once)';
+ return [header,...rows.map((r,i)=>{
+  const p=r.payroll;
+  const payroll=p?[(p.total/100).toFixed(2),(p.gap/100).toFixed(2),p.held,p.missing,
+   p.gap||p.held||p.missing?'Review':p.total?'Amounts match':'No pay recorded',i===0?p.undated:'']:['','','','','Unavailable',''];
+  return [r.month,...[r.income,r.refund,r.crew,r.cost-r.crew,r.net].map(n=>r.count?(n/100).toFixed(2):''),
+   r.margin?.toFixed(2)??'',!r.count?'Empty':r.partial?'Partial':'Recorded',...payroll].join(',');
+ })].join('\r\n');
+}
 function crewCashReview(r,money){
  if(!assignmentReady)return '<p class="error">Refresh assignments before comparing crew costs.</p>';
- const weeks=monthPaydays(r.month);
- const total=weeks.reduce((sum,w)=>sum+w.approved,0),gap=total-r.crew;
- const check=weeks.some(w=>w.held||w.missing||w.undated);
+ const {weeks,total,gap,held,missing,undated}=r.payroll||cashPayroll(r);
+ const check=held||missing||undated;
  return `<section class="card"><h4>Friday payroll · ${safe(r.month)}</h4>
  <div class="row"><b>Approved for these Fridays · ${money(total)}</b><span>Recorded crew payments · ${money(r.crew)}</span></div>
  ${gap?`<p class="error">${gap>0?'Approved pay exceeds recorded crew payments':'Recorded crew payments exceed approved pay'} by ${money(Math.abs(gap))}. Check payment dates and missing entries before relying on the cash margin.</p>`:''}
@@ -190,6 +214,8 @@ async function renderFinance(entry=null){
   if(error||!data)throw Error();
   if(entry)closeModal();
   const rows=cashMonths(end,data),money=v=>billingMoney(v/100),max=Math.max(1,...rows.flatMap(r=>[r.income,r.cost+r.refund]));
+  const dates=new Map(jobs.filter(j=>j.finished_at).map(j=>[j.id,payrollJobDate(j)]));
+  for(const row of rows)row.payroll=cashPayroll(row,dates);
   function detail(month){
    const r=rows.find(r=>r.month===month)||rows[11];
    financeFocus=r.month;showForecast(r.month);
@@ -219,14 +245,16 @@ async function renderFinance(entry=null){
   ${data.undated?`<p class="error">${data.undated} invoices marked paid have no payment date and are excluded.</p>`:''}
   <div class="card" id="financeDetail"></div><div class="card" id="accountForecast"></div>
   <div class="card"><div class="row"><h3>12 months · Select a month for details</h3><label>Through <input type="month" id="cashEnd" value="${end}" max="${today().slice(0,7)}"></label></div>
-  <div style="overflow:auto"><table style="min-width:560px"><tr><th>Month</th><th style="width:35%"><span style="color:#166241">Receipts</span> / <span style="color:#934617">Costs + refunds</span></th><th>Receipts</th><th>Out</th><th>Net</th></tr>
+  <p>Payroll compares approved Friday pay with recorded crew payments. Select a month to review differences.</p>
+  ${rows[0].payroll?.undated?`<p class="error">${rows[0].payroll.undated} completed visits across all dates cannot be assigned to a payday until you confirm the finish time.</p>`:''}
+  <div style="overflow:auto"><table style="min-width:680px"><tr><th>Month</th><th style="width:35%"><span style="color:#166241">Receipts</span> / <span style="color:#934617">Costs + refunds</span></th><th>Receipts</th><th>Out</th><th>Net</th><th>Payroll review</th></tr>
   ${rows.slice().reverse().map(r=>`<tr><td><button data-month="${r.month}">${r.month}</button></td><td>${r.count?`<div style="height:9px;background:#24724d;width:${100*r.income/max}%"></div><div style="height:9px;margin-top:3px;background:#b75f27;width:${100*(r.cost+r.refund)/max}%"></div>`:'No records'}</td>
-  <td>${r.count?money(r.income):'—'}</td><td>${r.count?money(r.cost+r.refund):'—'}</td><td>${r.count?money(r.net)+(r.partial?' *':''):'—'}</td></tr>`).join('')}</table></div><small>* Missing receipts or costs</small></div>`;
+  <td>${r.count?money(r.income):'—'}</td><td>${r.count?money(r.cost+r.refund):'—'}</td><td>${r.count?money(r.net)+(r.partial?' *':''):'—'}</td><td data-payroll-month="${r.month}" class="${!r.payroll||r.payroll.gap||r.payroll.held||r.payroll.missing?'error':''}">${safe(payrollFlag(r.payroll,money))}</td></tr>`).join('')}</table></div><small>* Missing receipts or costs</small></div>`;
   $('cashEnd').onchange=e=>{if(/^\d{4}-\d\d$/.test(e.target.value)&&e.target.value<=today().slice(0,7)){financeFocus=financeEnd=e.target.value;renderFinance()}};
   $('addCash').onclick=()=>financeEntry(financeFocus||end);
   for(const b of content.querySelectorAll('[data-month]'))b.onclick=()=>detail(b.dataset.month);
   $('cashExport').onclick=()=>{
-   const csv=['Month,Receipts,Refunds,Crew paid,Other costs,Net cash,Cash margin %,Coverage',...rows.map(r=>[r.month,...[r.income,r.refund,r.crew,r.cost-r.crew,r.net].map(n=>r.count?(n/100).toFixed(2):''),r.margin?.toFixed(2)??'',!r.count?'Empty':r.partial?'Partial':'Recorded'].join(','))].join('\r\n');
+   const csv=cashReportCsv(rows);
    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='green-team-cash-'+end+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   };
   detail(financeFocus||end);
@@ -2769,13 +2797,13 @@ function weeklyPayRows(visits,assignments,roster){
 function paySum(rows){
  return rows.reduce((sum,r)=>sum+(r.approved?Math.round(r.pay*100):0),0)/100;
 }
-function weeklyCloseData(range){
+function weeklyCloseData(range,dates){
  const within=d=>d>=range.start&&d<=range.end;
  const completed=[],open=[],undated=[];
  for(const j of jobs){
   if(['canceled','cancelled'].includes(String(j.status||'').trim().toLowerCase()))continue;
   if(!payrollDone(j)){if(within(j.scheduled_date))open.push(j);continue}
-  const d=j.finished_at&&payrollJobDate(j);
+  const d=j.finished_at&&(dates?dates.get(j.id):payrollJobDate(j));
   if(!d)undated.push(j);
   else if(within(d))completed.push(j);
  }
