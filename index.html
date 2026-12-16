@@ -554,7 +554,9 @@ const callbackError=['hash','search'].some(part=>{
 });
 const initialRecoveryLink=new URLSearchParams(window.location.hash.slice(1)).get('type')==='recovery'||new URLSearchParams(window.location.search).get('type')==='recovery';
 let incomingRecoveryToken=initialRecoveryLink?new URLSearchParams(window.location.hash.slice(1)).get('access_token'):null;
-const client=window.supabase?.createClient(URL_SUPA,PUBLIC_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+const crewInvite=new URLSearchParams(window.location.hash.slice(1)).get('type')==='invite';
+if(crewInvite)window.location.replace('/employee.html'+window.location.hash);
+const client=crewInvite?null:window.supabase?.createClient(URL_SUPA,PUBLIC_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const today=()=>{const d=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());return /^\d{4}-\d{2}-\d{2}$/.test(d)?d:new Date().toISOString().slice(0,10)};
 let recoveringPassword=false,ownerVerified=false,ownerEpoch=0;
 let billingInvoices=[],billingLoaded=false;let session=null,customers=[],properties=[],jobs=[],recurring=[],payRules=[],pricing=[],pricingReady=false,tab='calendar',month=today().slice(0,7),chosen=today(),search='',crewDay=today(),crewMoved={},crewOrder=[];
@@ -1746,7 +1748,46 @@ function rosterSetupPanel(){
  const linked=dbContractors.filter(c=>c.user_id).length;
  return '<div class="card"><div class="row"><b>Active crew · '+dbContractors.length+'</b><button onclick="openCrewProfile()">Add crew member</button></div>'+
  '<p class="muted">'+linked+' linked logins · '+(dbContractors.length-linked)+' profiles without a login. Only a linked employee can open their own route.</p>'+
- (dbContractors.length?'<div class="tools">'+dbContractors.map(c=>'<span class="muted">'+safe(c.name)+' · '+(c.user_id?'Linked':'Scheduling only')+'</span>').join('')+'</div>':'<p>Add a crew profile to plan a test assignment.</p>')+'</div>';
+ (dbContractors.length?'<div class="tools">'+dbContractors.map(c=>'<span class="muted">'+safe(c.name)+' · '+(c.user_id?'Linked':`Scheduling only <button onclick="reviewEmployeeLogin('${safe(c.id)}')">Check login</button>`)+'</span>').join('')+'</div>':'<p>Add a crew profile to plan a test assignment.</p>')+'</div>';
+}
+async function reviewEmployeeLogin(id){
+ const c=dbContractors.find(x=>x.id===id&&!x.user_id);
+ if(!c||!ownerVerified||!assignmentReady)return;
+ const epoch=ownerEpoch;
+ modal('Check employee login',`<p><b>${safe(c.name)}</b></p><div id="employeeLinkReview" role="status">Checking invitation…</div>`);
+ const panel=$('employeeLinkReview');
+ const current=()=>epoch===ownerEpoch&&ownerVerified&&panel.isConnected;
+ const messages={
+  missing:'This crew profile needs an email address.',
+  duplicate:'Multiple profiles use this email. Verify the roster before linking.',
+  unavailable:'No eligible invitation found for this profile. Checking a login does not send an email.',
+  pending:'Waiting for the employee to accept the invitation and confirm their email.'
+ };
+ try{
+  const result=await client.rpc('hq_review_employee_login',{worker:id});
+  if(!current())return;
+  const info=result.data;
+  if(result.error||!info)throw Error();
+  if(info.state!=='ready'){
+   panel.textContent=messages[info.state]||'Refresh the roster and try again.';return;
+  }
+  if(!info.login||!info.email||info.name!==(c.rosterName??c.name))throw Error();
+  panel.innerHTML=`<p>Verified invitation · <b>${safe(info.email)}</b></p>
+  <p>Linking gives this employee access to work assigned to ${safe(c.name)}. Check the name and email first.</p>
+  <button>Link employee login</button>`;
+  const button=panel.querySelector('button');
+  button.onclick=async()=>{
+   if(!current()||button.disabled)return;
+   button.disabled=true;
+   try{
+    const saved=await client.rpc('hq_review_employee_login',{worker:id,expected_login:info.login,expected_email:info.email});
+    if(epoch!==ownerEpoch||!ownerVerified)return;
+    if(saved.error||saved.data?.state!=='linked')throw Error();
+    if(current())closeModal();
+    if(await reload())show('Employee login linked. No jobs assigned.');
+   }catch{if(current())panel.textContent='Could not confirm the link. Refresh assignments and check before retrying.'}
+  };
+ }catch{if(current())panel.textContent='Unable to verify this login. Refresh assignments and try again.'}
 }
 function openCrewProfile(){
  if(!ownerVerified||!assignmentReady||crewProfilePending)return;
