@@ -1366,6 +1366,15 @@ test('Chrome owner pilot verifies sign-in, nine dashboard tabs, Thursday totals 
       jobs=prior;renderCalendar();
      }
      if(name==='Launch'){
+      const previousJobs=jobs;
+      jobs=[{...rows.jobs[0],status:'Available',finished_at:null,scheduled_date:today()}];
+      renderLaunchReadiness();
+      const account=byId('launchAccounts');
+      if(!account.textContent.includes('Pilot address')||!account.textContent.includes('$67.25 per visit'))throw Error('Missing scheduled price');
+      account.querySelector('details').open=true;
+      account.querySelector('button').click();
+      if(byId('modal').querySelector('[name="name"]')?.value!=='Pilot Customer')throw Error('Wrong scheduled customer');
+      closeModal();jobs=previousJobs;renderLaunchReadiness();
       const transfer=new DataTransfer();
       const data='customer,lawn_buddy_customer_id,property_address,service,lawn_buddy_date,scheduled_date,amount_as_listed,entry_type,review_note\n'+
        'Mock,one,10 Example St,Mow,Today,,$0.00,Job,\nMock,one,20 Example St,Mow,Today,,$0.00,Estimate,';
@@ -2070,4 +2079,22 @@ test('Chrome employee invitation waits for owner review and opens only a linked 
  const url=require('node:url').pathToFileURL(file).href+'#type=invite&access_token=fixture';
  const output=execFileSync(chrome,['--headless','--disable-background-networking','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile','--virtual-time-budget=4000','--dump-dom',url],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']});
  assert.equal(output.match(/<body[^>]*>(RESULT [^<]*)/)?.[1],'RESULT passed');
+});
+
+test('Scheduled accounts group shared prices once and flag repeat dates without assuming a contract',()=>{
+ const ctx=vm.createContext({pricingReady:true,safe:String,billingMoney:n=>'$'+n,today:()=> '2026-12-18',payrollDone:j=>!!j.finished_at,
+  properties:['a','b'].map(id=>({id,customer_id:'c'})),customers:[{id:'c',name:'Account',billing_day:15}],
+  jobs:['a','b','a','a','b','b'].map((property_id,i)=>({property_id,scheduled_date:['2026-12-25','2026-12-18','2027-01-01','2026-12-01','2027-01-02','2027-01-03'][i],status:i===4?'Cancelled':'Available',finished_at:i===5?'done':null})),
+  pricing:[{customer_id:'c',customer_price:400,price_period:'monthly'}],recurring:[]});
+ vm.runInContext(owner.slice(owner.indexOf('function launchAccounts('),owner.indexOf('function renderLaunchReadiness(')),ctx);
+ const panel=()=>ctx.launchAccountPanel();
+ assert.equal(panel().split('$400 per month').length,2);
+ assert.match(panel(),/2 properties · 3 upcoming visits/);
+ assert.match(panel(),/1<\/b> have repeat dates/);
+ ctx.recurring.push({property_id:'a',active:true,frequency:'weekly'});
+ assert.doesNotMatch(panel(),/Review repeat dates/);
+ ctx.pricing.push({customer_id:'c',property_id:'a',customer_price:40,price_period:'visit'});
+ assert.match(panel(),/Review pricing.*Check subscription/);
+ ctx.pricing=[];assert.match(panel(),/2<\/b> properties need/);
+ ctx.pricingReady=false;assert.doesNotMatch(panel(),/Missing price/);
 });
