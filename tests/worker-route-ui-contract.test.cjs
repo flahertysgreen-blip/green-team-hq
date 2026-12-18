@@ -2098,3 +2098,28 @@ test('Scheduled accounts group shared prices once and flag repeat dates without 
  ctx.pricing=[];assert.match(panel(),/2<\/b> properties need/);
  ctx.pricingReady=false;assert.doesNotMatch(panel(),/Missing price/);
 });
+
+test('Two-person visit pay shares one 40% pool and leaves saved pay untouched',()=>{
+ const rate={customer_id:'c',property_id:'p',price_period:'visit',customer_price:60};
+ const ctx=vm.createContext({customers:[{id:'c'}],pricing:[rate],pricingReady:true,assignmentReady:true,
+  payrollDone:j=>!!j.finished_at,propFor:()=>({id:'p',customer_id:'c'}),safe:String,payrollCurrency:v=>'$'+v.toFixed(2)});
+ vm.runInContext(owner.slice(owner.indexOf('function twoPersonShare('),owner.indexOf('function renderAssignments(')),ctx);
+ const entries=[['B',{pay:30,approved:true}],['A',{pay:null}]],before=JSON.stringify(entries);
+ const preview=(job={})=>ctx.twoPersonPreview(job,entries);
+ assert.match(preview(),/Crew total \$24.00.*Business share before other costs \$36.00/);
+ assert.match(preview(),/A · \$12.00.*B · \$12.00/);
+ assert.equal(JSON.stringify(entries),before);
+ assert.equal(ctx.twoPersonPreview({},entries.slice(1)),'');
+ assert.equal(preview({status:'Canceled'}),'');
+ for(let cents=1;cents<=10000;cents++){
+  const x=ctx.twoPersonShare(cents/100);
+  assert.equal(x.first+x.second,Math.round(cents*2/5));
+  assert.equal(x.business+x.pool,cents);
+  assert.ok(Math.abs(x.first-x.second)<=1);
+ }
+ for(const amount of [null,0,-1,NaN,2.555])assert.equal(ctx.twoPersonShare(amount),null);
+ assert.doesNotMatch(preview({from_estimate:true}),/Crew total/);
+ rate.price_period='monthly';assert.doesNotMatch(preview(),/Crew total/);
+ rate.price_period='visit';ctx.customers[0].billing_day=15;assert.doesNotMatch(preview(),/Crew total/);
+ ctx.customers[0].billing_day=null;ctx.pricing.push({...rate});assert.doesNotMatch(preview(),/Crew total/);
+});
