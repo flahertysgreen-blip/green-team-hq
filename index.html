@@ -1033,11 +1033,60 @@ function launchReadinessIssues(){
  const upcoming=launchWindowJobs();
  return upcoming.filter(j=>launchCrewState(j.id)!=='accepted'||!String(properties.find(p=>p.id===j.property_id)?.address||'').trim()).sort((a,b)=>a.scheduled_date.localeCompare(b.scheduled_date));
 }
+function launchAccounts(asOf){
+ const groups=new Map(),locations=new Map(properties.map(p=>[p.id,p])),accounts=new Map(customers.map(c=>[c.id,c]));
+ const scheduled=jobs.filter(j=>j.scheduled_date>=asOf&&!payrollDone(j)&&
+  !['canceled','cancelled','awaiting scheduling approval'].includes(String(j.status).trim().toLowerCase()))
+  .sort((a,b)=>a.scheduled_date.localeCompare(b.scheduled_date));
+ function rate(customer,property){
+  const rates=pricing.filter(p=>p.active!==false&&p.customer_id===customer&&(p.property_id||null)===property&&p.customer_price!=null);
+  if(!rates.length)return null;
+  const r=rates[0];
+  if(rates.length!==1||!['visit','monthly'].includes(r.price_period)||!(Number(r.customer_price)>0)||!Number.isFinite(Number(r.customer_price)))return {label:'Verify price',check:true};
+  return {label:billingMoney(r.customer_price)+(r.price_period==='monthly'?' per month':' per visit'),period:r.price_period};
+ }
+ for(const j of scheduled){
+  const p=locations.get(j.property_id),c=accounts.get(p?.customer_id);
+  if(!p||!c)continue;
+  if(!groups.has(c.id))groups.set(c.id,{c,shared:rate(c.id,null),sites:new Map()});
+  const g=groups.get(c.id);
+  if(!g.sites.has(p.id)){
+   const own=rate(c.id,p.id),effective=own||g.shared,issues=[];
+   if(!effective)issues.push('Missing price');
+   else if(own?.check||g.shared?.check||own&&g.shared)issues.push('Review pricing');
+   if(effective?.period==='monthly'&&![1,15].includes(Number(c.billing_day)))issues.push('Choose billing day');
+   if(effective?.period==='visit'&&c.billing_day)issues.push('Check subscription vs per visit');
+   const plans=recurring.filter(r=>r.active&&r.property_id===p.id);
+   g.sites.set(p.id,{p,own,issues,plans,dates:new Set(),count:0,services:new Set()});
+  }
+  const site=g.sites.get(p.id);
+  site.count++;site.dates.add(j.scheduled_date);site.services.add(j.service_type);
+ }
+ return [...groups.values()];
+}
+function launchAccountPanel(){
+ if(!pricingReady)return '<div class="card error">Pricing unavailable. Refresh before reviewing scheduled accounts.</div>';
+ const groups=launchAccounts(today()),sites=groups.flatMap(g=>[...g.sites.values()]);
+ const repeat=s=>s.dates.size>1&&!s.plans.length;
+ return `<section class="card" id="launchAccounts"><h3>Scheduled accounts · pricing and repeat visits</h3>
+ <p>${groups.length} customers · ${sites.length} properties · ${sites.reduce((n,s)=>n+s.count,0)} upcoming visits</p>
+ <p><b>${sites.filter(s=>s.issues.length).length}</b> properties need a pricing or billing check · <b>${sites.filter(repeat).length}</b> have repeat dates without an active plan.</p>
+ <small>Includes open scheduled visits from today onward linked to a customer. A shared monthly rate covers the account. Check existing dates before adding a plan. Repeat dates alone do not establish a subscription.</small>
+ ${groups.map(({c,shared,sites})=>`<details style="padding:12px 0;border-bottom:1px solid #dde6dc">
+ <summary><b>${safe(c.name)}</b> · ${sites.size} ${sites.size===1?'property':'properties'} · next ${safe([...sites.values()][0].dates.values().next().value)}</summary>
+ <div class="row"><span>Account rate · ${safe(shared?.label||'None')} · Billing day · ${safe(c.billing_day||'None')}</span><button onclick="editCustomer('${safe(c.id)}')">Account rate &amp; billing day</button></div>
+ ${[...sites.values()].map(s=>`<div class="card"><b>${safe(s.p.address||s.p.property_name||'Missing address')}</b>
+ <p>${safe([...s.services].join(' · '))} · ${s.count} visits</p><small>${safe([...s.dates].join(' · '))}</small>
+ <p>${safe(s.own?.label||(shared?'Account rate applies':'No rate'))} · ${safe(s.plans.length?s.plans.map(r=>r.service_type+' · '+r.frequency).join(', '):repeat(s)?'Review repeat dates':'No active plan')}</p>
+ ${s.issues.length?`<p class="error">${safe(s.issues.join(' · '))}</p>`:''}
+ <div class="tools"><button onclick="editProperty('${safe(s.p.id)}')">Property rate</button>
+ ${s.plans.length?s.plans.map(r=>`<button onclick="editRecurring('${safe(r.id)}')">Review ${safe(r.service_type)}</button>`).join(''):`<button onclick="editRecurring(null,'${safe(s.p.id)}')">Set up recurring service</button>`}</div></div>`).join('')}</details>`).join('')}</section>`;
+}
 function renderLaunchReadiness(){
  $('tabLaunch').classList.add('active');
  ['Calendar','Customers','Recurring','Crew','Assignments','PayRules','Payroll','Billing','Finance'].forEach(k=>$('tab'+k).classList.remove('active'));
  const m=launchReadinessMetrics();
- $('content').innerHTML=`<h2>☘ Owner operations pilot · readiness</h2>${reviewPanel()}<div class="card"><b>Read-only checklist</b><p class="muted">These counts reflect currently loaded Supabase records. They are not proof of employee access or complete Lawn Buddy migration. No records are changed here.</p><table><tr><th>Record check</th><th>Current</th></tr><tr><td>Customers loaded</td><td>${m.customers}</td></tr><tr><td>Properties loaded</td><td>${m.properties}</td></tr><tr><td>Jobs loaded (all pages)</td><td>${m.jobs}</td></tr><tr><td>Open jobs over 14 days including today</td><td>${m.upcoming}</td></tr><tr><td>Properties without valid customer</td><td>${m.missingProperties}</td></tr><tr><td>Jobs without valid property</td><td>${m.missingJobProperties}</td></tr><tr><td>Jobs without a date</td><td>${m.unscheduledJobs}</td></tr><tr><td>Properties missing street address</td><td>${m.missingAddresses}</td></tr><tr><td>Upcoming jobs without crew assignment</td><td>${assignmentReady?m.upcomingUnassigned:'Unavailable'}</td></tr><tr><td>Upcoming jobs awaiting worker acceptance</td><td>${assignmentReady?m.upcomingOffered:'Unavailable'}</td></tr><tr><td>Jobs with missing or inactive employee logins</td><td>${assignmentReady?m.upcomingUnlinked:'Unavailable'}</td></tr><tr><td>Upcoming jobs without street address</td><td>${m.upcomingMissingAddress}</td></tr></table></div><div class="card"><b>Upcoming jobs needing attention</b><p class="muted">Check each worker’s login and acceptance, and verify the street address. The first 20 issues are shown.</p><div class="list">${launchReadinessIssues().slice(0,20).map(j=>`<div class="job"><div><b>${safe(j.scheduled_date)} · ${safe(nameFor(propFor(j)))}</b><div>${safe(j.service_type)}</div><small>${launchCrewMessage(j.id)}${!String(propFor(j)?.address||'').trim()?'Street address missing.':''}</small></div><button onclick="chosen='${safe(j.scheduled_date)}';month=chosen.slice(0,7);tab='calendar';render()">View day</button></div>`).join('')||'<p class="muted">No missing crew or address issues found in the loaded upcoming jobs.</p>'}</div></div>${assignmentReady?crewAccessReadiness():'<div class="card error">Crew access could not be verified. Refresh before scheduling.</div>'}<div class="card"><b>Before using HQ for daily scheduling</b><p>Compare upcoming jobs and property addresses with Lawn Buddy, test adding and rescheduling a non-customer test job, and verify crew assignments. The employee portal is available for staging tests, but worker sign-in and offer acceptance must be verified before launch. Never share owner credentials with crew.</p><p><b>Billing stays in Lawn Buddy.</b> No automatic texts, card charges, or invoices are activated by this page.</p><button onclick="tab='assignments';render()">Review crew assignments</button> <button onclick="tab='customers';render()">Review addresses</button> <button onclick="reload()">Refresh Supabase counts</button> <button onclick="tab='calendar';render()">Open calendar</button></div>`;
+ $('content').innerHTML=`<h2>☘ Owner operations pilot · readiness</h2>${launchAccountPanel()}${reviewPanel()}<div class="card"><b>Read-only checklist</b><p class="muted">These counts reflect currently loaded Supabase records. They are not proof of employee access or complete Lawn Buddy migration. No records are changed here.</p><table><tr><th>Record check</th><th>Current</th></tr><tr><td>Customers loaded</td><td>${m.customers}</td></tr><tr><td>Properties loaded</td><td>${m.properties}</td></tr><tr><td>Jobs loaded (all pages)</td><td>${m.jobs}</td></tr><tr><td>Open jobs over 14 days including today</td><td>${m.upcoming}</td></tr><tr><td>Properties without valid customer</td><td>${m.missingProperties}</td></tr><tr><td>Jobs without valid property</td><td>${m.missingJobProperties}</td></tr><tr><td>Jobs without a date</td><td>${m.unscheduledJobs}</td></tr><tr><td>Properties missing street address</td><td>${m.missingAddresses}</td></tr><tr><td>Upcoming jobs without crew assignment</td><td>${assignmentReady?m.upcomingUnassigned:'Unavailable'}</td></tr><tr><td>Upcoming jobs awaiting worker acceptance</td><td>${assignmentReady?m.upcomingOffered:'Unavailable'}</td></tr><tr><td>Jobs with missing or inactive employee logins</td><td>${assignmentReady?m.upcomingUnlinked:'Unavailable'}</td></tr><tr><td>Upcoming jobs without street address</td><td>${m.upcomingMissingAddress}</td></tr></table></div><div class="card"><b>Upcoming jobs needing attention</b><p class="muted">Check each worker’s login and acceptance, and verify the street address. The first 20 issues are shown.</p><div class="list">${launchReadinessIssues().slice(0,20).map(j=>`<div class="job"><div><b>${safe(j.scheduled_date)} · ${safe(nameFor(propFor(j)))}</b><div>${safe(j.service_type)}</div><small>${launchCrewMessage(j.id)}${!String(propFor(j)?.address||'').trim()?'Street address missing.':''}</small></div><button onclick="chosen='${safe(j.scheduled_date)}';month=chosen.slice(0,7);tab='calendar';render()">View day</button></div>`).join('')||'<p class="muted">No missing crew or address issues found in the loaded upcoming jobs.</p>'}</div></div>${assignmentReady?crewAccessReadiness():'<div class="card error">Crew access could not be verified. Refresh before scheduling.</div>'}<div class="card"><b>Before using HQ for daily scheduling</b><p>Compare upcoming jobs and property addresses with Lawn Buddy, test adding and rescheduling a non-customer test job, and verify crew assignments. The employee portal is available for staging tests, but worker sign-in and offer acceptance must be verified before launch. Never share owner credentials with crew.</p><p><b>Billing stays in Lawn Buddy.</b> No automatic texts, card charges, or invoices are activated by this page.</p><button onclick="tab='assignments';render()">Review crew assignments</button> <button onclick="tab='customers';render()">Review addresses</button> <button onclick="reload()">Refresh Supabase counts</button> <button onclick="tab='calendar';render()">Open calendar</button></div>`;
 }
 function render(){if(!ownerVerified)return;if(tab==='launch'){renderLaunchReadiness();return;}$('tabLaunch').classList.remove('active');['Calendar','Customers','Recurring','Crew','Assignments','PayRules','Payroll','Billing','Finance'].forEach(k=>$('tab'+k).classList.toggle('active',tab===k.toLowerCase()));if(tab==='calendar')renderCalendar();if(tab==='customers')renderCustomers();if(tab==='recurring')renderRecurring();if(tab==='crew')renderCrew();if(tab==='payroll')renderPayroll();if(tab==='payrules')renderPayRules();if(tab==='assignments')renderAssignments();if(tab==='billing')renderBilling();if(tab==='finance')renderFinance()}
 function moveMonth(n){const [y,m]=month.split('-').map(Number);const d=new Date(y,m-1+n,1);month=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');chosen=month+'-01';render()}
