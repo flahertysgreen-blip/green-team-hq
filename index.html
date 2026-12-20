@@ -650,7 +650,7 @@ async function reload(){
  const queries=await Promise.all([
   readAllRows('customers','id,name,phone,email,notes,billing_day','name',{ascending:true}),
   readAllRows('properties','id,customer_id,property_name,address,city,state,zip_code,notes','address',{ascending:true}),
-  readAllRows('jobs','id,from_estimate,completion_reported_at,property_id,service_type,description,status,scheduled_date,window_start,window_end,started_at,finished_at,route_stop_order','scheduled_date',{ascending:true,nullsFirst:false}),
+  readAllRows('jobs','id,from_estimate,completion_reported_at,property_id,service_type,description,status,scheduled_date,window_start,window_end,started_at,finished_at,route_begin,route_end,route_stop_order','scheduled_date',{ascending:true,nullsFirst:false}),
   readAllRows('recurring_services','id,property_id,service_type,frequency,next_service_date,active,auto_schedule,generated_through','next_service_date',{ascending:true,nullsFirst:false})
  ]);
  if(epoch!==ownerEpoch)return false;
@@ -1298,9 +1298,14 @@ function reviewDay(selectAll=false){
  modal('Complete visits · '+day,`<form id="dayReview">
  <p>All routes for this date, including visits hidden by search. ${all.length-rows.length} unfinished stops require individual review.</p>
  <fieldset><legend>Who worked the selected unassigned stops?</legend>
- ${roster.map((c,i)=>`<label><input style="width:auto" type="checkbox" name="worker" value="${i}"> ${safe(c.name)}</label>`).join('')}
+ ${roster.map((c,i)=>`<label style="display:flex;align-items:center;gap:10px;padding:8px"><input style="width:auto" type="checkbox" name="worker" value="${i}"> ${safe(c.name)}</label>`).join('')}
  <small>Save different crews in separate batches. Existing crews stay assigned.</small></fieldset>
- <p><label><input type="checkbox" style="width:auto" id="dayAll"> Select all eligible visits (${rows.length})</label></p><p>Uncheck any stops you skipped. Enter each actual finish time, then scroll down to confirm.</p>
+ <p><label><input type="checkbox" style="width:auto" id="dayAll"> Select all eligible visits (${rows.length})</label></p><p>Uncheck any stops you skipped. Confirm the crew and times before saving.</p>
+ <fieldset><legend>Route times · Eastern</legend>
+ <label><input id="sameRoute" type="checkbox" style="width:auto" checked> One finish time for all selected stops</label>
+ <div id="routeTimes"><label>Route start (optional)<input type="time" id="batchStart"></label>
+ <label>Route finish<input type="time" required id="batchEnd"></label>
+ <small>Used for payroll cutoff. History labels this as a route finish. Uncheck above to enter exact stop times.</small></div></fieldset>
  ${rows.map(({j,crew},i)=>`<section class="card">
  <label><input type="checkbox" style="width:auto" name="stop" value="${i}"> <b>${safe(nameFor(propFor(j)))}</b> · ${safe(j.service_type)}</label>
  <p>${safe(propFor(j)?.address)}<br>${safe(crew.map(c=>c.name).join(', ')||'Use crew above')}</p>
@@ -1313,10 +1318,11 @@ function reviewDay(selectAll=false){
  let saving=false;
  function refresh(){
   const workers=[...form.querySelectorAll('[name=worker]:checked')].map(x=>roster[x.value]);
-  const list=[];
+  const list=[],shared=$('sameRoute').checked;
+  $('routeTimes').hidden=!shared;$('batchEnd').disabled=$('batchStart').disabled=!shared;
   boxes.forEach((box,i)=>{
    const {j,crew,last_event}=rows[i],time=$('dt'+i),out=$('share'+i);
-   time.required=box.checked;time.disabled=!box.checked;out.textContent='';
+   time.parentElement.hidden=shared;time.parentElement.style.display=shared?'none':'';time.required=!shared&&box.checked;time.disabled=shared||!box.checked;out.textContent='';
    if(!box.checked)return;
    const people=crew.length?crew:workers;
    const p=propFor(j),c=customers.find(x=>x.id===p?.customer_id);
@@ -1330,7 +1336,7 @@ function reviewDay(selectAll=false){
   btn.disabled=saving||!list.length||list.some(x=>!x.workers.length);
   return list;
  }
- if(selectAll){boxes.forEach(box=>box.checked=true);refresh()}
+ if(selectAll)boxes.forEach(box=>box.checked=true);refresh()
  form.onchange=e=>{if(e.target===$('dayAll'))boxes.forEach(b=>b.checked=e.target.checked);refresh()};
  form.onsubmit=async e=>{
   e.preventDefault();
@@ -1338,7 +1344,7 @@ function reviewDay(selectAll=false){
   if(btn.disabled||epoch!==ownerEpoch||!ownerVerified||!confirm('I verified the crew, work and finish times for '+stops.length+' visits on '+day+'. Mark them complete?'))return;
   saving=true;btn.disabled=true;
   try{
-   const {error,data}=await client.rpc('hq_finish_day',{stops});
+   const {error,data}=$('sameRoute').checked?await client.rpc('hq_finish_route',{stops,begin_time:$('batchStart').value||null,end_time:$('batchEnd').value}):await client.rpc('hq_finish_day',{stops});
    if(epoch!==ownerEpoch)return;
    if(error)return alert(error.message);
    if($('dayReview')===form)closeModal();
@@ -1384,10 +1390,10 @@ function propertyVisits(id){
 }
 function visitSummary(id,details=false){
  const rows=propertyVisits(id),last=rows[0];
- const summary=last?.stamp?(last.j.finished_at?'Last recorded finish · ':last.reports.length?'Last crew completion report · ':'Owner marked complete · ')+visitTime(last.stamp):last?'Completion time unavailable':'No recorded completion';
+ const summary=last?.stamp?(last.j.route_end?'Last route finish · ':last.j.finished_at?'Last recorded finish · ':last.reports.length?'Last crew completion report · ':'Owner marked complete · ')+visitTime(last.stamp):last?'Completion time unavailable':'No recorded completion';
  return `<div class="wide"><small>${safe(summary)}${crewActivityReady?'':' · Crew activity unavailable'}</small>
  ${details?`<details open><summary>Service history (${rows.length})</summary>${rows.map(({j,reports,stamp})=>`<section class="card"><strong>${safe(j.service_type)}</strong>
- <p>${j.finished_at?'Finish · '+safe(visitTime(j.finished_at)):reports.length?'Crew reported completion':stamp?'Owner marked complete · '+safe(visitTime(stamp)):'Completed · Time unavailable'}<br>Scheduled · ${safe(j.scheduled_date||'Unknown')}</p>
+ <p>${j.finished_at?(j.route_end?'Route finish · ':'Finish · ')+safe(visitTime(j.finished_at)):reports.length?'Crew reported completion':stamp?'Owner marked complete · '+safe(visitTime(stamp)):'Completed · Time unavailable'}<br>Scheduled · ${safe(j.scheduled_date||'Unknown')}</p>
  ${reports.map(a=>`<p>${safe(dbContractors.find(c=>c.id===a.contractor_id)?.name||'Crew')} · ${safe(visitTime(a.created_at))}</p>`).join('')}
  ${!j.finished_at?`<button type="button" onclick="reviewFinish('${safe(j.id)}')">Confirm finish</button>`:''} <button type="button" onclick="visitReport('${safe(j.id)}')">Photos & service report</button></section>`).join('')}</details>`:''}</div>`;
 }
@@ -1405,7 +1411,7 @@ async function visitReport(id){
  if(!c||c.id!==p?.customer_id||p.id!==v.property||c.billing_day!==v.day)return alert('Customer details changed. Refresh first.');
  const pr=pricingFor(c.id,p.id)||pricingFor(c.id);
  const amount=!j.from_estimate&&pr?.price_period==='visit'&&pr.customer_price!=null?Number(pr.customer_price).toFixed(2):'';
- modal('Service report · staging',`<p><b>${safe(c.name)} · ${safe(p.address)}</b><br>${v.stamp?safe(visitTime(v.stamp)):'Completion time not recorded'}</p>
+ modal('Service report · staging',`<p><b>${safe(c.name)} · ${safe(p.address)}</b><br>${v.stamp?(j.route_end?'Route finish · ':'')+safe(visitTime(v.stamp)):'Completion time not recorded'}</p>
  <label>Add after photos<input type="file" accept="image/*" multiple data-visit="${safe(id)}"><small></small></label>
  <button id="refreshPhotos">Refresh photos</button><p>Review each photo before sharing. Select only photos from this visit.</p>
  <form id="visitForm">${v.photos.map(f=>`<label><img style="width:100%" alt="After service" src="data:image/jpeg;base64,${safe(f.jpeg)}"><input style="width:auto" type="checkbox" name="photos" value="${safe(f.id)}"> Include photo</label>`).join('')||'<p>No photos uploaded yet.</p>'}
@@ -3084,7 +3090,7 @@ function reviewClosePay(id){
  modal('Review pay',`<form class="form"><div class="wide">
  <b>${safe(r.name)} · ${safe(r.worker.slice(0,8))}</b>
  <p>${safe(nameFor(propFor(j)))} · ${safe(propFor(j)?.address)} · ${safe(j.service_type)}</p>
- <p>Finished ${safe(visitTime(j.finished_at))} · Thursday close ${payrollDateLabel(range.end)}</p>
+ <p>${j.route_end?'Route finish':'Finished'} ${safe(visitTime(j.finished_at))} · Thursday close ${payrollDateLabel(range.end)}</p>
  ${r.pay===null?'<label>Agreed pay ($)<input name="amount" type="number" required min="0" step="0.01" max="9999999.99"></label><p>This sets the missing amount once.</p>':'<b>Locked agreed pay · '+payrollCurrency(r.pay)+'</b>'}
  <label>Approval note<input required name="reason" maxlength="200"></label>
  <label><input type="checkbox" required> I verified this worker, finish time and amount.</label>
