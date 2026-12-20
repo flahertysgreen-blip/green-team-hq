@@ -36,7 +36,7 @@ async function showVisit(){
   const sub=v.day===1||v.day===15;
   if(!sub&&(!Number.isInteger(v.cents)||v.cents<1))throw Error();
   el('title').textContent=sub?'Service completed':'Service invoice preview';
-  el('finished').textContent=new Date(v.completed).toLocaleString('en-US',{dateStyle:'full',timeStyle:'long',timeZone:'America/New_York'});
+  el('finished').textContent=(v.route_finish?'Route finish · ':'')+new Date(v.completed).toLocaleString('en-US',{dateStyle:'full',timeStyle:'long',timeZone:'America/New_York'});
   el('total').textContent=sub?'$0.00 due for this visit':'Visit total · '+(v.cents/100).toLocaleString('en-US',{style:'currency',currency:'USD'});
   el('terms').textContent=sub?'Covered by your subscription. Your monthly bill is separate, on the '+(v.day===1?'1st':'15th')+' of each month.':'This preview is for one visit only.';
   for(const jpeg of v.photos){
