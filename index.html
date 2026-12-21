@@ -3085,6 +3085,33 @@ function payrollJobDate(j){
  return Number.isNaN(finished.getTime())?'':finished.toLocaleDateString('en-CA',{timeZone:'America/New_York'});
 }
 function payrollDone(j){return String(j.status||'').toLowerCase()==='completed'||!!j.finished_at}
+function reviewBatchPay(){
+ if(!ownerVerified||!assignmentReady||tab!=='payroll')return;
+ const epoch=ownerEpoch,range=payrollPeriodForPayday(payrollPayday());
+ const rows=weeklyCloseData(range).rows.filter(r=>r.reviewable&&r.reason==='Awaiting approval'&&r.pay>0&&r.j.finished_at);
+ if(!rows.length)return show('No pending amounts ready for batch approval.');
+ const total=list=>payrollCurrency(list.reduce((sum,r)=>sum+Math.round(r.pay*100),0)/100);
+ const entries=rows.map(({j,...r})=>({assignment:r.assignmentId,job:j.id,worker:r.worker,status:r.rawStatus,prior:r.pay,day:payrollJobDate(j),finished:j.finished_at,property:j.property_id,service:j.service_type,close:range.end}));
+ modal('Approve weekly pay',`<p>Week ending ${payrollDateLabel(range.end)} · ${rows.length} pending entries</p>
+ ${[...new Set(rows.map(r=>r.worker))].map(id=>{
+ const list=rows.filter(r=>r.worker===id);
+ return `<details class="card"><summary><b>${safe(list[0].name)} · ${total(list)}</b> · ${list.length} visits</summary>${list.map(r=>`<p>${safe(payrollJobDate(r.j))} · ${safe(propFor(r.j)?.address)} · ${payrollCurrency(r.pay)}</p>`).join('')}</details>`
+ }).join('')}
+ <p>Only pending positive amounts are included. No payment will be sent.</p>
+ <button id="approveWeek" class="primary">Approve all · ${total(rows)}</button>`);
+ const btn=$('approveWeek');
+ btn.onclick=async()=>{
+ if(btn.disabled||epoch!==ownerEpoch||!ownerVerified||tab!=='payroll'||payrollPeriodForPayday(payrollPayday()).end!==range.end)return;
+ btn.disabled=true;
+ try{
+ const {data,error}=await client.rpc('hq_batch_approve',{entries});
+ if(epoch!==ownerEpoch||!ownerVerified)return;
+ if(error||data!==entries.length)throw Error();
+ if(btn.isConnected)closeModal();
+ if(await reload())show('Approved '+data+' entries. No payment sent.');
+ }catch{if(epoch===ownerEpoch)alert('Refresh payroll to check the latest amounts before trying again.')}
+ };
+}
 function reviewClosePay(id){
  if(!ownerVerified||!assignmentReady||tab!=='payroll')return;
  const epoch=ownerEpoch,range=payrollPeriodForPayday(payrollPayday());
@@ -3096,7 +3123,7 @@ function reviewClosePay(id){
  <p>${safe(nameFor(propFor(j)))} · ${safe(propFor(j)?.address)} · ${safe(j.service_type)}</p>
  <p>${j.route_end?'Route finish':'Finished'} ${safe(visitTime(j.finished_at))} · Thursday close ${payrollDateLabel(range.end)}</p>
  ${r.pay===null?'<label>Agreed pay ($)<input name="amount" type="number" required min="0" step="0.01" max="9999999.99"></label><p>This sets the missing amount once.</p>':'<b>Locked agreed pay · '+payrollCurrency(r.pay)+'</b>'}
- <label>Approval note<input required name="reason" maxlength="200"></label>
+
  <label><input type="checkbox" required> I verified this worker, finish time and amount.</label>
  <p>Approval adds this entry to the payroll preview. No payment is sent.</p>
  <button type="submit">Approve pay</button><p role="alert"></p></div></form>`);
@@ -3104,8 +3131,8 @@ function reviewClosePay(id){
  form.onsubmit=async e=>{
   e.preventDefault();
   if(submit.disabled||epoch!==ownerEpoch||!ownerVerified||!assignmentReady||tab!=='payroll')return;
-  const reason=form.elements.reason.value.trim(),amount=r.pay??form.elements.amount.valueAsNumber;
-  if(!reason){form.querySelector('[role=alert]').textContent='Enter an approval note.';return}
+  const reason='Individual owner approval',amount=r.pay??form.elements.amount.valueAsNumber;
+
   submit.disabled=true;
   try{
    const {data,error}=await client.rpc('hq_close_pay',{args:{assignment:id,job:j.id,worker:r.worker,status:r.rawStatus,prior:r.pay,amount,reason,day:payrollJobDate(j),finished:j.finished_at,property:j.property_id,service:j.service_type,close:range.end}});
@@ -3135,7 +3162,7 @@ function renderPayroll(){
  }
  const payday=payrollPayday(),range=payrollPeriodForPayday(payday);const data=weeklyCloseData(range);
  const {completed,rows,missing}=data;
- const approved=rows.filter(r=>r.approved),sum=paySum(approved);const workers=new Map(approved.map(r=>[r.worker,r.name]));$('content').innerHTML=`<div class="row"><h2>Thursday payroll close · owner preview</h2><button onclick="reload()">Refresh payroll</button><span class="muted">OWNER TEST · No payments sent</span></div><div class="card"><b>Payroll rule:</b> Payroll closes Thursday at the end of the day, Eastern time. Friday starts the next work period and is payday for the week just closed. Thursday at 11:59 PM Eastern counts for Friday. From midnight Friday, work counts toward the following Friday. Missing finish times are held until confirmed. Only approved amounts on accepted or assigned jobs count. Duplicate entries for the same worker and job are held for review. Unsaved edits are excluded.</div><div class="tools"><button onclick="payrollChangeClose(dateAdd('${range.end}',-7))">‹ Previous week</button><label>Thursday close <input type="date" step="7" value="${range.end}" onchange="payrollChangeClose(this.value)"></label><button onclick="payrollChangeClose(dateAdd('${range.end}',7))">Next week ›</button></div><div class="card"><div class="row"><div><b>Work period: ${payrollDateLabel(range.start)} – ${payrollDateLabel(range.end)}</b><p class="muted">Payday: ${payrollDateLabel(payday)}</p></div><div><b>${payrollCurrency(sum)}</b><div class="muted">Approved test earnings</div></div></div><p>${completed.length} completed jobs · ${rows.length} subcontractor pay entries · ${rows.filter(r=>r.pay==null).length} pay pending · ${rows.filter(r=>r.pay!=null&&!r.approved).length} awaiting approval</p></div>${payrollReviewCard(data)}${payrollOpenReports(range)}${payReviewNotice(completed)}${missing.length?'<div class="card error"><b>Review before payroll</b><p>These completed jobs have no confirmed crew assignment and contribute nothing to pay totals.</p>'+missing.map(j=>'<div>'+safe(payrollJobDate(j))+' · '+safe(nameFor(propFor(j)))+' · '+safe(j.service_type)+'</div>').join('')+'</div>':''}<div class="card"><h3>Pay by subcontractor</h3>${[...workers].map(([id,name])=>`<div class="row"><b>${safe(name)}${[...workers.values()].filter(n=>n===name).length>1?" · "+safe(id.slice(0,8)):""}</b><b>${payrollCurrency(paySum(approved.filter(r=>r.worker===id)))}</b></div>`).join('')||'<p class="muted">No approved earnings for this period. Assign pay under “Assign jobs & pay”; only completed jobs count toward payroll.</p>'}</div><div class="card"><h3>Completed jobs in pay period</h3>${completed.map(j=>`<div class="job"><div><b>${safe(j.service_type)}</b><div>${safe(nameFor(propFor(j)))} · ${safe(payrollJobDate(j))}</div>${!j.finished_at?`<button onclick="reviewFinish('${safe(j.id)}')">Confirm finish</button>`:''}</div><span class="muted">${rows.filter(p=>p.j.id===j.id).map(p=>safe(p.name)+': '+(p.pay==null?'Pay pending':payrollCurrency(p.pay))+(p.approved?' ✓':' (held)')).join(' · ')||'No pay assigned'}</span></div>`).join('')||'<p class="muted">No completed jobs in this period. Scheduled or available jobs are not payable until completed.</p>'}</div>`}
+ const approved=rows.filter(r=>r.approved),sum=paySum(approved);const workers=new Map(approved.map(r=>[r.worker,r.name]));$('content').innerHTML=`<div class="row"><h2>Thursday payroll close · owner preview</h2><button class="primary" onclick="reviewBatchPay()">Batch approve pay</button><button onclick="reload()">Refresh payroll</button><span class="muted">OWNER TEST · No payments sent</span></div><div class="card"><b>Payroll rule:</b> Payroll closes Thursday at the end of the day, Eastern time. Friday starts the next work period and is payday for the week just closed. Thursday at 11:59 PM Eastern counts for Friday. From midnight Friday, work counts toward the following Friday. Missing finish times are held until confirmed. Only approved amounts on accepted or assigned jobs count. Duplicate entries for the same worker and job are held for review. Unsaved edits are excluded.</div><div class="tools"><button onclick="payrollChangeClose(dateAdd('${range.end}',-7))">‹ Previous week</button><label>Thursday close <input type="date" step="7" value="${range.end}" onchange="payrollChangeClose(this.value)"></label><button onclick="payrollChangeClose(dateAdd('${range.end}',7))">Next week ›</button></div><div class="card"><div class="row"><div><b>Work period: ${payrollDateLabel(range.start)} – ${payrollDateLabel(range.end)}</b><p class="muted">Payday: ${payrollDateLabel(payday)}</p></div><div><b>${payrollCurrency(sum)}</b><div class="muted">Approved test earnings</div></div></div><p>${completed.length} completed jobs · ${rows.length} subcontractor pay entries · ${rows.filter(r=>r.pay==null).length} pay pending · ${rows.filter(r=>r.pay!=null&&!r.approved).length} awaiting approval</p></div>${payrollReviewCard(data)}${payrollOpenReports(range)}${payReviewNotice(completed)}${missing.length?'<div class="card error"><b>Review before payroll</b><p>These completed jobs have no confirmed crew assignment and contribute nothing to pay totals.</p>'+missing.map(j=>'<div>'+safe(payrollJobDate(j))+' · '+safe(nameFor(propFor(j)))+' · '+safe(j.service_type)+'</div>').join('')+'</div>':''}<div class="card"><h3>Pay by subcontractor</h3>${[...workers].map(([id,name])=>`<div class="row"><b>${safe(name)}${[...workers.values()].filter(n=>n===name).length>1?" · "+safe(id.slice(0,8)):""}</b><b>${payrollCurrency(paySum(approved.filter(r=>r.worker===id)))}</b></div>`).join('')||'<p class="muted">No approved earnings for this period. Assign pay under “Assign jobs & pay”; only completed jobs count toward payroll.</p>'}</div><div class="card"><h3>Completed jobs in pay period</h3>${completed.map(j=>`<div class="job"><div><b>${safe(j.service_type)}</b><div>${safe(nameFor(propFor(j)))} · ${safe(payrollJobDate(j))}</div>${!j.finished_at?`<button onclick="reviewFinish('${safe(j.id)}')">Confirm finish</button>`:''}</div><span class="muted">${rows.filter(p=>p.j.id===j.id).map(p=>safe(p.name)+': '+(p.pay==null?'Pay pending':payrollCurrency(p.pay))+(p.approved?' ✓':' (held)')).join(' · ')||'No pay assigned'}</span></div>`).join('')||'<p class="muted">No completed jobs in this period. Scheduled or available jobs are not payable until completed.</p>'}</div>`}
 function weeklyPayRows(visits,assignments,roster){
  const byJob=new Map(visits.map(j=>[j.id,j])),seen=new Map();
  const rows=[];
